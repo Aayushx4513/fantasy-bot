@@ -2957,6 +2957,19 @@ def safe_name(n):
     n = str(n or "Player")
     return n.replace("&", "＆").replace("<", "＜").replace(">", "＞")
 
+def _num_style(v):
+    return {"1": "danger", "6": "success"}.get(str(v))
+
+def bat_btn(game_id, num):
+    st = _num_style(num)
+    kw = {"api_kwargs": {"style": st}} if st else {}
+    return InlineKeyboardButton(str(num), callback_data=f"cricket_bat_{game_id}_{num}", **kw)
+
+def bowl_btn(game_id, key, name):
+    st = _num_style(name)
+    kw = {"api_kwargs": {"style": st}} if st else {}
+    return InlineKeyboardButton(name, callback_data=f"cricket_bowl_{game_id}_{key}", **kw)
+
 async def oneover(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     user_name = safe_name(update.effective_user.first_name)
@@ -3263,7 +3276,7 @@ async def cricket_choice_callback(update: Update, context: ContextTypes.DEFAULT_
     keyboard = []
     row = []
     for num in bat_numbers:
-        row.append(InlineKeyboardButton(str(num), callback_data=f"cricket_bat_{game_id}_{num}"))
+        row.append(bat_btn(game_id, num))
         if len(row) == 3:
             keyboard.append(row)
             row = []
@@ -3414,6 +3427,20 @@ async def manual_finish(context, chat_id, board, game, game_id, result_line, win
             if db:
                 await close_db(db)
 
+    for _n, _s in stats.items():
+        _uid = _s.get("uid")
+        _best = max(_s.get("best_stint", 0), _s.get("stint_runs", 0))
+        if _uid and _best > 0:
+            _db = None
+            try:
+                _db = await get_db()
+                await _db.execute("UPDATE cricket_stats SET highest_score = GREATEST(highest_score, $1) WHERE user_id = $2", _best, _uid)
+            except Exception as e:
+                print(f"highest score update error: {e}")
+            finally:
+                if _db:
+                    await close_db(_db)
+
     live_matches.pop(chat_id, None)
     cricket_games.pop(game_id, None)
 
@@ -3485,6 +3512,7 @@ async def cricket_bowl_callback(update: Update, context: ContextTypes.DEFAULT_TY
         game.innings2_balls += 1
     if manual_active:
         bat_stats = get_pstats(manual_board, current_batsman_name)
+        bat_stats["uid"] = ball_batsman_id
         bowl_stats = get_pstats(manual_board, current_bowler_name)
 
         bat_stats["balls"] += 1
@@ -3514,6 +3542,7 @@ async def cricket_bowl_callback(update: Update, context: ContextTypes.DEFAULT_TY
 
             _sr_out = bat_stats["stint_runs"]
             _sb_out = bat_stats.get("stint_balls", bat_stats["balls"])
+            bat_stats["best_stint"] = max(bat_stats.get("best_stint", 0), _sr_out)
             bat_stats["stint_runs"] = 0
             if chat_id and (not is_duck or bowl_stats["wkts"] == 5):
                 _bt = mention(ball_batsman_id, current_batsman_name)
@@ -3741,7 +3770,7 @@ async def cricket_bowl_callback(update: Update, context: ContextTypes.DEFAULT_TY
         keyboard = []
         row = []
         for num in bat_numbers:
-            row.append(InlineKeyboardButton(str(num), callback_data=f"cricket_bat_{game_id}_{num}"))
+            row.append(bat_btn(game_id, num))
             if len(row) == 3:
                 keyboard.append(row)
                 row = []
@@ -3791,7 +3820,7 @@ async def cricket_bowl_callback(update: Update, context: ContextTypes.DEFAULT_TY
         keyboard = []
         row = []
         for num in bat_numbers:
-            row.append(InlineKeyboardButton(str(num), callback_data=f"cricket_bat_{game_id}_{num}"))
+            row.append(bat_btn(game_id, num))
             if len(row) == 3:
                 keyboard.append(row)
                 row = []
@@ -3899,7 +3928,7 @@ async def cricket_bowl_callback(update: Update, context: ContextTypes.DEFAULT_TY
     keyboard = []
     row = []
     for num in bat_numbers:
-        row.append(InlineKeyboardButton(str(num), callback_data=f"cricket_bat_{game_id}_{num}"))
+        row.append(bat_btn(game_id, num))
         if len(row) == 3:
             keyboard.append(row)
             row = []
@@ -3974,7 +4003,7 @@ async def cricket_bat_callback(update: Update, context: ContextTypes.DEFAULT_TYP
     keyboard = []
     row = []
     for key, d in deliveries.items():
-        row.append(InlineKeyboardButton(d["name"], callback_data=f"cricket_bowl_{game_id}_{key}"))
+        row.append(bowl_btn(game_id, key, d["name"]))
         if len(row) == 3:
             keyboard.append(row)
             row = []
