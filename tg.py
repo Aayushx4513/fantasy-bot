@@ -1233,7 +1233,7 @@ async def spin(update: Update, context: ContextTypes.DEFAULT_TYPE):
             pass
 
     # 🎁 Random reward
-    amount = random.randint(1000, 10000)
+    amount = random.randint(1, 1000)
 
     # 🔥 IMPORTANT: datetime ko string mein convert karke save karo
     now_str = now.isoformat()
@@ -1465,7 +1465,7 @@ async def help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• /bank - Check balance\n"
         "• /deposit <amount> - Add to bank\n"
         "• /withdraw <amount> - Take from bank\n"
-        "• /claim_interest - 5% daily\n\n"
+        "• /claim_interest - up to 0.3% daily\n\n"
         "*🎰 LOTTERY*\n"
         "• /lottery - Lottery menu\n"
         "• /buy_ticket <qty> - Buy tickets (20k each)\n"
@@ -1822,7 +1822,7 @@ async def bank(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"🏦 *MY BANK ACCOUNT*\n\n"
             f"🪙 Bank Balance: *{bank_bal:,}* 🪙\n"
             f"👛 Wallet Balance: *{wallet_bal:,}* 🪙\n"
-            f"📈 Interest Rate: *5% daily*\n"
+            f"📈 Interest Rate: *up to 0.3% daily*\n"
             f"⏰ Next interest: *{next_time_str}*\n\n"
             f"━━━━━━━━━━━━━━━━━━━━",
             parse_mode="Markdown"
@@ -2003,19 +2003,19 @@ async def claim_interest(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # ============ TIER SYSTEM ============
     if bank_bal <= 1000000:
-        rate = 0.05
+        rate = 0.003
 
     elif bank_bal <= 5000000:
-        rate = 0.03
+        rate = 0.002
 
     elif bank_bal <= 10000000:
-        rate = 0.015
+        rate = 0.00012
 
     elif bank_bal <= 20000000:
-        rate = 0.01
+        rate = 0.0001
 
     else:
-        rate = 0.005
+        rate = 0.00005
 
     # ============ CALCULATE INTEREST ============
     interest = int(bank_bal * rate)
@@ -2451,7 +2451,7 @@ async def hilo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     
     if len(args) < 1:
-        await update.message.reply_text("📈 HiLo Game\n\n/hilo <bet>\nMin: 100 | Max: 10,000")
+        await update.message.reply_text("📈 HiLo Game\n\n/hilo <bet>\nMin: 1 | Max: 1,000")
         return
     
     try:
@@ -2460,8 +2460,8 @@ async def hilo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("❌ Invalid bet!")
         return
     
-    if bet < 100 or bet > 10000:
-        await update.message.reply_text("❌ Bet must be 100-10,000!")
+    if bet < 1 or bet > 1000:
+        await update.message.reply_text("❌ Bet must be 1-1,000!")
         return
     
     db = await get_db()
@@ -8121,8 +8121,8 @@ async def tower(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "🏰 **TOWER CLIMB**\n\n"
             "Usage: `/tower <amount>`\n"
             "Example: `/tower 500`\n\n"
-            "⚡ Min bet: 100\n"
-            "⚡ Max bet: 7,000\n"
+            "⚡ Min bet: 1\n"
+            "⚡ Max bet: 1,000\n"
             "🎯 Climb 6 floors to win 5x!\n"
             "💀 One wrong door = lose all!\n"
             "🪙 Cashout anytime!",
@@ -8136,12 +8136,12 @@ async def tower(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("❌ Invalid bet amount!")
         return
     
-    if bet < 100:
-        await update.message.reply_text("❌ Minimum bet is 100 coins!")
+    if bet < 1:
+        await update.message.reply_text("❌ Minimum bet is 1 coin!")
         return
     
-    if bet > 7000:
-        await update.message.reply_text("❌ Maximum bet is 7,000 coins!")
+    if bet > 1000:
+        await update.message.reply_text("❌ Maximum bet is 1,000 coins!")
         return
     
     # 🔥 FIX 2: asyncpg style use karo
@@ -13161,6 +13161,8 @@ async def main():
         # ============ STATS ==========
     app.add_handler(CommandHandler("stats", stats))
     app.add_handler(CommandHandler("mystats", mystats))
+    from jobs import register_jobs
+    register_jobs(app, get_db, close_db, is_registered)
     app.add_handler(MessageHandler(filters.VIDEO | filters.ANIMATION, get_file_id_reply), group=9)
     from mycard import make_mycard
     app.add_handler(CommandHandler("mycard", make_mycard(get_db, close_db)))
