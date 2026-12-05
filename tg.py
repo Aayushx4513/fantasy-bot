@@ -13163,6 +13163,7 @@ async def main():
     app.add_handler(CommandHandler("mystats", mystats))
     from jobs import register_jobs
     register_jobs(app, get_db, close_db, is_registered)
+    from homes import register_homes; register_homes(app, get_db, close_db, is_registered)
     app.add_handler(MessageHandler(filters.VIDEO | filters.ANIMATION, get_file_id_reply), group=9)
     from mycard import make_mycard
     app.add_handler(CommandHandler("mycard", make_mycard(get_db, close_db)))
