@@ -3104,7 +3104,7 @@ async def cricket_mode_callback(update: Update, context: ContextTypes.DEFAULT_TY
 async def cricket_join_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     import html
     query = update.callback_query
-    print(f"👉 [DEBUG JOIN] Click received from user {update.effective_user.id} ({update.effective_user.first_name})", flush=True)
+    pass
 
     try:
         await query.answer()
@@ -3118,7 +3118,7 @@ async def cricket_join_callback(update: Update, context: ContextTypes.DEFAULT_TY
     try:
         game_id = int(data.split("_")[2])
     except Exception as e:
-        print(f"❌ [DEBUG JOIN] Data parse fail: {data} -> {e}", flush=True)
+        pass
         return
 
     if game_id in cricket_games:
@@ -3126,7 +3126,7 @@ async def cricket_join_callback(update: Update, context: ContextTypes.DEFAULT_TY
         return
 
     if game_id not in cricket_lobby:
-        print(f"❌ [DEBUG JOIN] {game_id} not in cricket_lobby. Current lobbies: {list(cricket_lobby.keys())}", flush=True)
+        pass
         await query.answer("❌ Game expired or lobby lost!", show_alert=True)
         return
 
@@ -3206,7 +3206,7 @@ async def cricket_join_callback(update: Update, context: ContextTypes.DEFAULT_TY
     try:
         await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
     except Exception as e:
-        print(f"⚠️ [DEBUG JOIN] Edit failed: {e}. Sending new message...", flush=True)
+        pass
         try:
             if query.message:
                 await query.message.delete()
