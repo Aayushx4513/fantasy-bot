@@ -2003,19 +2003,19 @@ async def claim_interest(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # ============ TIER SYSTEM ============
     if bank_bal <= 1000000:
-        rate = 0.003
+        rate = 0.05
 
     elif bank_bal <= 5000000:
-        rate = 0.002
+        rate = 0.03
 
     elif bank_bal <= 10000000:
-        rate = 0.00012
+        rate = 0.015
 
     elif bank_bal <= 20000000:
-        rate = 0.0001
+        rate = 0.01
 
     else:
-        rate = 0.00005
+        rate = 0.005
 
     # ============ CALCULATE INTEREST ============
     interest = int(bank_bal * rate)
