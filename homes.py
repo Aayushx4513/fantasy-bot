@@ -328,7 +328,7 @@ def register_homes(app, get_db, close_db, is_registered):
     global S, IS_REG
     S = Store(get_db, close_db)
     IS_REG = is_registered
-    app.add_handler(CommandHandler(list(GATED), gate), group=-1)
+    app.add_handler(CommandHandler(list(GATED), gate), group=-2)
     for name, fn in (("home", home_cmd), ("rent", rent_cmd), ("paybill", paybill_cmd),
                      ("paybills", paybill_cmd), ("moveout", moveout_cmd)):
         app.add_handler(CommandHandler(name, fn))
