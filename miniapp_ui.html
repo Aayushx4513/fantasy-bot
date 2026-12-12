@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>CL Bot</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#070b1f;--line:#2a3a8a;--gold:#ffc83d;--gold2:#ff9d00;--txt:#f4f6ff;--mut:#8f9bd1;--ok:#43d17a;--bad:#ff5d6c}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,"Segoe UI",Roboto,sans-serif}
+body{min-height:100vh;background:radial-gradient(1200px 500px at 50% -10%,#1b2a7a 0%,transparent 60%),var(--bg);padding:16px 16px 96px}
+h2{margin:0}
+button{font-family:inherit;cursor:pointer}
+.head{display:flex;align-items:center;gap:14px;margin:6px 0 18px}
+.av{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:26px;color:#1a1200;background:linear-gradient(145deg,var(--gold),var(--gold2));box-shadow:0 0 0 3px #0d1640,0 0 0 5px var(--gold)}
+.nm{font-size:20px;font-weight:800;line-height:1.15;word-break:break-word}.sub{color:var(--mut);font-size:13px;margin-top:2px}
+.hero{border-radius:20px;padding:18px;background:linear-gradient(135deg,#1c2a7c,#101a55);border:1px solid var(--line);box-shadow:0 10px 30px #0008}
+.lbl{color:var(--mut);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+.big{font-size:38px;font-weight:900;margin:4px 0 2px;color:var(--gold);letter-spacing:-.5px}
+.row{display:flex;gap:10px}.row>*{flex:1}.mt{margin-top:12px}
+.mini{background:#0b1240;border:1px solid var(--line);border-radius:14px;padding:12px}
+.mini b{display:block;font-size:20px;margin-top:2px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.tile{background:linear-gradient(160deg,#142066,#0c1342);border:1px solid var(--line);border-radius:16px;padding:14px;text-align:center}
+.tile .ic{font-size:26px}.tile .v{font-size:30px;font-weight:900;margin:2px 0}.tile .k{color:var(--gold);font-size:12px;font-weight:800;letter-spacing:.1em}
+.sec{margin:20px 0 8px;font-size:13px;color:var(--mut);letter-spacing:.08em;text-transform:uppercase}
+.btn{border:0;border-radius:14px;padding:13px 16px;font-weight:800;font-size:15px;color:#1a1200;background:linear-gradient(145deg,var(--gold),var(--gold2));width:100%}
+.btn.ghost{background:#0b1240;color:var(--txt);border:1px solid var(--line)}
+.btn[disabled]{opacity:.45}
+.card{background:linear-gradient(160deg,#142066,#0c1342);border:1px solid var(--line);border-radius:18px;padding:16px}
+.card h3{margin:0 0 4px;font-size:17px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:#0b1240;color:var(--txt);font-weight:700;font-size:13px}
+.chip.on{background:linear-gradient(145deg,var(--gold),var(--gold2));color:#1a1200;border-color:transparent}
+.list{margin-top:10px;display:flex;flex-direction:column;gap:8px}
+.li{display:flex;align-items:center;gap:12px;background:#0b1240;border:1px solid var(--line);border-radius:14px;padding:11px 14px}
+.li.me{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}.li.tap{cursor:pointer}
+.rk{width:30px;text-align:center;font-weight:900;color:var(--mut)}.li:nth-child(1) .rk{color:#ffd54a}.li:nth-child(2) .rk{color:#d5dbe8}.li:nth-child(3) .rk{color:#e09a5a}
+.ln{flex:1;min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lv{font-weight:900;color:var(--gold)}
+.badge{display:inline-block;margin:4px 6px 0 0;padding:6px 10px;border-radius:10px;background:#0b1240;border:1px solid var(--line);font-size:13px}
+.rank{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #1d2a6e}.rank:last-child{border:0}.rank b{color:var(--gold)}
+.win{color:var(--ok)}.lose{color:var(--bad)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#080e2ae6;backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 4px calc(8px + env(safe-area-inset-bottom))}
+nav button{flex:1;background:none;border:0;color:var(--mut);font-weight:700;font-size:11px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px}
+nav button i{font-style:normal;font-size:22px}nav button.on{color:var(--gold)}
+nav .dot{position:relative}nav .dot:after{content:"";position:absolute;top:2px;right:28%;width:9px;height:9px;border-radius:50%;background:var(--bad)}
+.msg{text-align:center;color:var(--mut);padding:60px 20px;line-height:1.6}
+.sk{height:80px;border-radius:16px;background:linear-gradient(90deg,#0e1747,#16226a,#0e1747);background-size:200% 100%;animation:sh 1.2s infinite;margin-bottom:12px}
+@keyframes sh{to{background-position:-200% 0}}.hide{display:none!important}
+.wheelbox{position:relative;width:290px;height:290px;margin:14px auto 6px}
+.wheelbox svg{width:100%;height:100%;transition:transform 5s cubic-bezier(.12,.7,.1,1)}
+.ptr{position:absolute;top:-6px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:13px solid transparent;border-right:13px solid transparent;border-top:26px solid var(--gold);filter:drop-shadow(0 2px 3px #000a);z-index:2}
+.hub{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:radial-gradient(#ffe38a,#ff9d00);border:3px solid #0d1640;display:grid;place-items:center;font-weight:900;color:#1a1200;z-index:2}
+.sheet{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;z-index:20}
+.sheet>div{width:100%;background:#0d1640;border-top:1px solid var(--line);border-radius:22px 22px 0 0;padding:18px 16px calc(20px + env(safe-area-inset-bottom))}
+.sheet h3{margin:0 0 10px}
+input[type=text],input[type=number],input[type=search]{width:100%;padding:13px 14px;border-radius:12px;border:1px solid var(--line);background:#070b1f;color:var(--txt);font-size:16px;outline:none}
+.toast{position:fixed;left:16px;right:16px;bottom:92px;background:#101a55;border:1px solid var(--gold);border-radius:14px;padding:12px 14px;font-weight:700;z-index:30;text-align:center}
+.cmp{display:grid;grid-template-columns:1fr auto 1fr;gap:8px 10px;align-items:center;margin-top:12px}
+.cmp .v{font-weight:900;font-size:18px}.cmp .v.r{text-align:right}.cmp .k{color:var(--mut);font-size:11px;letter-spacing:.1em;text-align:center}
+.bar{height:6px;border-radius:4px;background:#1d2a6e;overflow:hidden;grid-column:1/4;display:flex}.bar i{display:block;height:100%}
+.bar i.a{background:var(--gold)}.bar i.b{background:#5b7cff}
+.cardimg{width:100%;border-radius:16px;border:1px solid var(--line);display:block;margin-top:12px}
+.rewardbig{font-size:46px;font-weight:900;color:var(--gold);text-align:center;margin:10px 0}
+</style></head><body>
+<div id="app"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
+<nav id="nav" class="hide">
+<button data-t="home" class="on"><i>🏠</i>Home</button>
+<button data-t="play" id="navplay"><i>🎡</i>Play</button>
+<button data-t="cricket"><i>🏏</i>Cricket</button>
+<button data-t="top"><i>🏆</i>Top</button>
+<button data-t="wallet"><i>💰</i>Wallet</button>
+</nav>
+<div id="layer"></div>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { try { tg.ready(); tg.expand(); tg.setHeaderColor("#070b1f"); tg.setBackgroundColor("#070b1f"); } catch(e){} }
+const $ = s => document.querySelector(s);
+const appEl = $("#app"), layer = $("#layer");
+let ME = null, TAB = "home", SUB = null, KIND = "richest", WHEEL = 0, SPINNING = false, BETS = null;
+const fmt = n => Number(n||0).toLocaleString("en-IN");
+const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const hdr = () => ({"X-Init-Data": (tg && tg.initData) || ""});
+async function api(path, body){
+  const o = {headers: hdr()};
+  if (body !== undefined){ o.method = "POST"; o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(body); }
+  const r = await fetch(path, o); let d = {};
+  try { d = await r.json(); } catch(e){}
+  if (!r.ok) throw new Error(d.error || ("Error " + r.status));
+  return d;
+}
+function haptic(t){ try{ tg && tg.HapticFeedback && (t==="ok"||t==="err" ? tg.HapticFeedback.notificationOccurred(t==="ok"?"success":"error") : tg.HapticFeedback.selectionChanged()); }catch(e){} }
+let toastT = null;
+function toast(t){ const d=document.createElement("div"); d.className="toast"; d.textContent=t; document.body.appendChild(d); clearTimeout(toastT); toastT=setTimeout(()=>d.remove(),2600); setTimeout(()=>d.remove(),2700); }
+function message(t){ appEl.innerHTML = '<div class="msg">'+t+'</div>'; $("#nav").classList.add("hide"); }
+function initial(n){ const c = (String(n||"?").match(/[A-Za-z0-9]/)||["?"])[0]; return c.toUpperCase(); }
+function ordinal(n){ return n ? "#"+fmt(n) : "-"; }
+function cd(ts){ const s = Math.max(0, Math.floor(ts - Date.now()/1000)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60; return h+"h "+String(m).padStart(2,"0")+"m "+String(x).padStart(2,"0")+"s"; }
+setInterval(()=>{ document.querySelectorAll("[data-ts]").forEach(e=>{ const t=+e.dataset.ts; if (t - Date.now()/1000 <= 0){ if(!e.dataset.done){ e.dataset.done=1; reloadSoft(); } } else e.textContent = cd(t); }); }, 1000);
+async function loadMe(){ ME = await api("/api/me"); navDot(); }
+function navDot(){ const p=$("#navplay"); if(!p||!ME) return; p.classList.toggle("dot", !!(ME.claim.ok||ME.spin.ok||ME.interest.ready)); }
+async function reloadSoft(){ try{ await loadMe(); if(!SPINNING && !SUB && (TAB==="play"||TAB==="home")) render(); }catch(e){} }
+
+/* ---------------- Home ---------------- */
+function rankRow(k,v){ return '<div class="rank"><span>'+k+'</span><b>'+ordinal(v)+'</b></div>'; }
+function viewHome(){
+  const m = ME, s = m.stats;
+  const todo = []; if (m.claim.ok) todo.push("🎁 Daily claim"); if (m.spin.ok) todo.push("🎡 Daily spin"); if (m.interest.ready) todo.push("🏦 Bank interest");
+  return '<div class="head"><div class="av">'+esc(initial(m.name))+'</div><div><div class="nm">'+esc(m.name)+'</div><div class="sub">ID '+m.id+'</div></div></div>'
+  + '<div class="hero"><div class="lbl">Wallet balance</div><div class="big">'+fmt(m.balance)+'</div><div class="sub">Bank: '+fmt(m.bank)+' &nbsp;·&nbsp; Net worth: '+fmt(m.balance+m.bank)+'</div></div>'
+  + (todo.length ? '<div class="card mt" data-go="play" style="cursor:pointer"><h3>Ready to collect</h3><div class="sub">'+todo.join(" · ")+' — tap to open</div></div>' : '')
+  + '<div class="sec">Quick stats</div><div class="row"><div class="mini"><span class="lbl">Runs</span><b>'+fmt(s.runs)+'</b></div><div class="mini"><span class="lbl">Wickets</span><b>'+fmt(s.wickets)+'</b></div><div class="mini"><span class="lbl">Wins</span><b>'+fmt(s.wins)+'</b></div></div>'
+  + '<div class="sec">Your ranks</div><div class="mini">'+rankRow("Richest",m.ranks.richest)+rankRow("Top runs",m.ranks.runs)+rankRow("Top wickets",m.ranks.wickets)+rankRow("Most wins",m.ranks.wins)+rankRow("Highest score",m.ranks.highest)+'</div>';
+}
+
+/* ---------------- Play: claim, spin, interest ---------------- */
+const SEG = 9, SEGCOL = ["#1b2a7a","#ffb52e","#2b3fa8","#ff9d00","#1b2a7a","#ffb52e","#2b3fa8","#ff9d00","#16226a"];
+function wheelSvg(){
+  let p = "";
+  for (let i=0;i<SEG;i++){
+    const a0=(i*40-90)*Math.PI/180, a1=((i+1)*40-90)*Math.PI/180, R=146;
+    const x0=150+R*Math.cos(a0), y0=150+R*Math.sin(a0), x1=150+R*Math.cos(a1), y1=150+R*Math.sin(a1);
+    const am=((i*40+20)-90)*Math.PI/180, tx=150+98*Math.cos(am), ty=150+98*Math.sin(am);
+    const dark = (SEGCOL[i]==="#ffb52e"||SEGCOL[i]==="#ff9d00");
+    p += '<path d="M150 150 L'+x0.toFixed(1)+' '+y0.toFixed(1)+' A'+R+' '+R+' 0 0 1 '+x1.toFixed(1)+' '+y1.toFixed(1)+' Z" fill="'+SEGCOL[i]+'" stroke="#0d1640" stroke-width="2"/>'
+       + '<text x="'+tx.toFixed(1)+'" y="'+ty.toFixed(1)+'" fill="'+(dark?"#1a1200":"#fff")+'" font-size="17" font-weight="900" text-anchor="middle" dominant-baseline="middle" transform="rotate('+(i*40+20)+' '+tx.toFixed(1)+' '+ty.toFixed(1)+')">'+(i+1)+'K</text>';
+  }
+  return '<svg id="wheel" viewBox="0 0 300 300" style="transform:rotate('+WHEEL+'deg)"><circle cx="150" cy="150" r="149" fill="#0d1640" stroke="#ffc83d" stroke-width="4"/>'+p+'</svg>';
+}
+function viewPlay(){
+  const m = ME, c = m.claim, sp = m.spin, it = m.interest;
+  return '<h2>Play</h2><div class="sub">Daily rewards — same rules as the bot</div>'
+  + '<div class="card mt"><h3>🎁 Daily claim</h3><div class="sub">+'+fmt(c.reward)+' credits (use /claim in CL Zone Group for 1,000)</div>'
+  + '<div class="mt">'+(c.ok ? '<button class="btn" id="bClaim">Claim '+fmt(c.reward)+'</button>' : '<button class="btn ghost" disabled>Next in <span data-ts="'+c.next+'">'+cd(c.next)+'</span></button>')+'</div></div>'
+  + '<div class="card mt"><h3>🎡 Daily spin</h3><div class="sub">Win '+fmt(sp.min)+' – '+fmt(sp.max)+' credits</div>'
+  + '<div class="wheelbox"><div class="ptr"></div><div class="hub">SPIN</div>'+wheelSvg()+'</div>'
+  + (sp.ok ? '<button class="btn" id="bSpin">Spin the wheel</button>' : '<button class="btn ghost" disabled>Next spin in <span data-ts="'+sp.next+'">'+cd(sp.next)+'</span></button>')+'</div>'
+  + '<div class="card mt"><h3>🏦 Bank interest</h3><div class="sub">Rate '+(it.rate*100)+'% · bank '+fmt(m.bank)+'</div>'
+  + '<div class="mt">'+(it.ready ? '<button class="btn" id="bInt">Claim +'+fmt(it.est)+'</button>' : (m.bank<=0 ? '<button class="btn ghost" disabled>Deposit in Wallet first</button>' : '<button class="btn ghost" disabled>Ready in <span data-ts="'+it.next+'">'+cd(it.next)+'</span></button>'))+'</div></div>';
+}
+function reward(title, amount, sub){
+  layer.innerHTML = '<div class="sheet" id="shClose"><div><h3 style="text-align:center">'+title+'</h3><div class="rewardbig">+'+fmt(amount)+'</div><div class="sub" style="text-align:center">'+sub+'</div><div class="mt"><button class="btn" id="shOk">Awesome</button></div></div></div>';
+}
+async function doClaim(){
+  const b=$("#bClaim"); if(b) b.disabled=true;
+  try{ const d=await api("/api/claim",{}); haptic("ok"); await loadMe(); render(); reward("Daily claim", d.reward, "New balance: "+fmt(d.balance)); }
+  catch(e){ haptic("err"); toast(e.message); if(b) b.disabled=false; }
+}
+async function doInterest(){
+  const b=$("#bInt"); if(b) b.disabled=true;
+  try{ const d=await api("/api/interest",{}); haptic("ok"); await loadMe(); render(); reward("Interest ("+(d.rate*100)+"%)", d.interest, "New bank balance: "+fmt(d.bank)); }
+  catch(e){ haptic("err"); toast(e.message); if(b) b.disabled=false; }
+}
+async function doSpin(){
+  if (SPINNING) return; SPINNING = true;
+  const b=$("#bSpin"); if(b) b.disabled=true;
+  try{
+    const d = await api("/api/spin", {});
+    const i = Math.min(SEG-1, Math.floor((d.amount-1000)/1000)), c = i*40+20;
+    const base = Math.ceil(WHEEL/360)*360 + 360*6;
+    WHEEL = base - c + (Math.random()*24-12);
+    const w = $("#wheel"); if (w) w.style.transform = "rotate("+WHEEL+"deg)";
+    await new Promise(r=>setTimeout(r,5200));
+    haptic("ok"); SPINNING = false; await loadMe(); render(); reward("🎡 You won!", d.amount, "New balance: "+fmt(d.balance));
+  }catch(e){ SPINNING = false; haptic("err"); toast(e.message); if(b) b.disabled=false; }
+}
+
+/* ---------------- Cricket / compare / card ---------------- */
+function viewCricket(){
+  if (SUB==="compare") return viewCompareHome();
+  if (SUB==="card") return viewCard();
+  const s = ME.stats, t=[["🏏","RUNS",s.runs],["🎯","WICKETS",s.wickets],["🏆","HIGHEST",s.highest_score],["✅","WINS",s.wins],["❌","LOSSES",s.losses],["🦆","DUCKS",s.ducks]];
+  const played = (s.wins||0)+(s.losses||0), wr = played ? Math.round(100*s.wins/played) : 0;
+  return '<h2>Cricket stats</h2><div class="sub">Win rate '+wr+'% · '+played+' matches</div><div class="grid">'
+   + t.map(x=>'<div class="tile"><div class="ic">'+x[0]+'</div><div class="v">'+fmt(x[2])+'</div><div class="k">'+x[1]+'</div></div>').join("")+'</div>'
+   + '<div class="row mt"><button class="btn ghost" id="bCmp">⚔️ Compare</button><button class="btn" id="bCard">🪪 My card</button></div>';
+}
+let CMP = null, CMPQ = [];
+function viewCompareHome(){
+  return '<button class="chip" id="bBack">← Back</button><h2 style="margin-top:12px">Compare players</h2><div class="sub">Search by name or Telegram ID, or tap anyone in the Top tab.</div>'
+   + '<div class="mt"><input type="search" id="cq" placeholder="Search player…" autocomplete="off"></div><div id="cres" class="list"></div>'
+   + '<div id="cout">'+(CMP ? cmpHtml(CMP) : '')+'</div>';
+}
+function cmpHtml(d){
+  const a=d.me, b=d.other, keys=[["runs","RUNS"],["wickets","WICKETS"],["highest_score","HIGHEST"],["wins","WINS"],["losses","LOSSES"],["ducks","DUCKS"]];
+  const lowGood = {losses:1, ducks:1};
+  let h = '<div class="card mt"><div class="row" style="align-items:center"><div class="nm" style="font-size:16px">'+esc(a.name)+'</div><div class="nm" style="font-size:16px;text-align:right">'+esc(b.name)+'</div></div><div class="cmp">';
+  keys.forEach(([k,l])=>{
+    const x=a.stats[k]||0, y=b.stats[k]||0, tot=(x+y)||1;
+    const xw = lowGood[k] ? x<y : x>y, yw = lowGood[k] ? y<x : y>x;
+    h += '<div class="v '+(xw?"win":"")+'">'+fmt(x)+'</div><div class="k">'+l+'</div><div class="v r '+(yw?"win":"")+'">'+fmt(y)+'</div>'
+       + '<div class="bar"><i class="a" style="width:'+(100*x/tot)+'%"></i><i class="b" style="width:'+(100*y/tot)+'%"></i></div>';
+  });
+  return h + '</div></div>';
+}
+async function runCompare(id){
+  try{ CMP = await api("/api/compare?id="+id); $("#cout").innerHTML = cmpHtml(CMP); $("#cres").innerHTML=""; haptic(); }
+  catch(e){ toast(e.message); }
+}
+let cqT = null;
+async function doSearch(q){
+  const el=$("#cres"); if(!el) return;
+  if (q.trim().length<2){ el.innerHTML=""; return; }
+  try{ const d=await api("/api/search?q="+encodeURIComponent(q)); el.innerHTML = d.rows.length ? d.rows.map(r=>'<div class="li tap" data-cmp="'+r.id+'"><div class="ln">'+esc(r.name)+'</div><div class="sub">'+r.id+'</div></div>').join("") : '<div class="sub">No player found. Fancy-font names may not match — try the Top tab or their ID.</div>'; }
+  catch(e){ el.innerHTML = '<div class="sub">'+esc(e.message)+'</div>'; }
+}
+let CARDURL = null;
+function viewCard(){
+  return '<button class="chip" id="bBack">← Back</button><h2 style="margin-top:12px">Player card</h2>'
+   + '<div id="cardbox"><div class="sk" style="height:300px;margin-top:12px"></div></div>';
+}
+async function loadCard(){
+  const box=$("#cardbox"); if(!box) return;
+  try{
+    const r = await fetch("/api/card", {headers: hdr()});
+    if (!r.ok){ let d={}; try{d=await r.json()}catch(e){}; box.innerHTML='<div class="msg">'+esc(d.error||"Could not make the card.")+'</div>'; return; }
+    const blob = await r.blob(); if (CARDURL) URL.revokeObjectURL(CARDURL); CARDURL = URL.createObjectURL(blob);
+    box.innerHTML = '<img class="cardimg" src="'+CARDURL+'"><div class="row mt"><button class="btn" id="bSend">📤 Send to my chat</button></div><div class="sub mt">Press and hold the card to save it.</div>';
+  }catch(e){ box.innerHTML='<div class="msg">Could not load the card.</div>'; }
+}
+async function sendCard(){
+  const b=$("#bSend"); if(b) b.disabled=true;
+  try{ await api("/api/card/send", {}); haptic("ok"); toast("Sent! Check your chat with the bot."); }
+  catch(e){ haptic("err"); toast(e.message); }
+  if(b) b.disabled=false;
+}
+
+/* ---------------- Top ---------------- */
+const KINDS=[["richest","💰 Richest"],["runs","🏏 Runs"],["wickets","🎯 Wickets"],["wins","✅ Wins"],["highest","🏆 Highest"],["ducks","🦆 Ducks"]];
+function viewTop(){
+  return '<h2>Leaderboard</h2><div class="sub">Tap a player to compare</div><div class="chips" style="margin-top:12px">'
+   + KINDS.map(k=>'<button class="chip'+(k[0]===KIND?' on':'')+'" data-k="'+k[0]+'">'+k[1]+'</button>').join("")
+   + '</div><div id="list" class="list"><div class="sk"></div><div class="sk"></div></div>';
+}
+async function loadTop(){
+  try{
+    const d = await api("/api/top?kind="+KIND), el=$("#list"); if(!el) return;
+    el.innerHTML = d.rows.length ? d.rows.map(r=>'<div class="li tap'+(r.me?' me':'')+'" data-cmpgo="'+r.id+'"><div class="rk">'+r.rank+'</div><div class="ln">'+esc(r.name)+(r.me?' (you)':'')+'</div><div class="lv">'+fmt(r.value)+'</div></div>').join("") : '<div class="msg">No data yet.</div>';
+  }catch(e){ const el=$("#list"); if(el) el.innerHTML='<div class="msg">Could not load. Try again.</div>'; }
+}
+
+/* ---------------- Wallet / bank / bets ---------------- */
+function viewWallet(){
+  const m = ME, win = m.total ? Math.round(100*m.won/m.total) : 0;
+  return '<h2>Wallet</h2><div class="hero mt"><div class="lbl">Net worth</div><div class="big">'+fmt(m.balance+m.bank)+'</div></div>'
+  + '<div class="row mt"><div class="mini"><span class="lbl">In hand</span><b>'+fmt(m.balance)+'</b></div><div class="mini"><span class="lbl">In bank</span><b>'+fmt(m.bank)+'</b></div></div>'
+  + '<div class="row mt"><button class="btn" data-bank="deposit">⬇️ Deposit</button><button class="btn ghost" data-bank="withdraw">⬆️ Withdraw</button></div>'
+  + '<div class="row mt"><div class="mini"><span class="lbl">Points</span><b>'+fmt(m.points)+'</b></div><div class="mini"><span class="lbl">Bets won</span><b>'+m.won+'/'+m.total+' ('+win+'%)</b></div></div>'
+  + '<div class="sec">Bet history</div><div id="bets"><div class="sk"></div></div>'
+  + '<div class="sec">Achievements</div><div>'+(m.achievements.length? m.achievements.map(a=>'<span class="badge">🏅 '+esc(a)+'</span>').join("") : '<div class="sub">No achievements yet.</div>')+'</div>';
+}
+async function loadBets(){
+  const el=$("#bets"); if(!el) return;
+  try{
+    BETS = await api("/api/bets"); const s=BETS.summary;
+    let h = '<div class="row"><div class="mini"><span class="lbl">Settled</span><b>'+s.bets+'</b></div><div class="mini"><span class="lbl">Won / Lost</span><b>'+s.won+' / '+s.lost+'</b></div><div class="mini"><span class="lbl">Net</span><b class="'+(s.net>=0?"win":"lose")+'">'+(s.net>=0?"+":"")+fmt(s.net)+'</b></div></div>';
+    if (BETS.active.length) h += '<div class="sec">Active bets</div><div class="list">'+BETS.active.map(b=>'<div class="li"><div class="ln">'+esc(b.t1)+' vs '+esc(b.t2)+'<div class="sub">Your pick: '+esc(b.pick)+(b.locked?" · 🔒 locked":"")+'</div></div><div class="lv">'+fmt(b.amount)+'</div></div>').join("")+'</div>';
+    h += '<div class="sec">Past bets</div>' + (BETS.history.length ? '<div class="list">'+BETS.history.map(b=>'<div class="li"><div class="ln">'+esc(b.t1)+' vs '+esc(b.t2)+'<div class="sub">'+esc(b.pick)+' · '+esc(b.ts)+'</div></div><div class="lv '+(b.won?"win":"lose")+'">'+(b.won?"+"+fmt(b.payout-b.amount):"-"+fmt(b.amount))+'</div></div>').join("")+'</div>' : '<div class="sub">No settled bets yet. New results will show up here.</div>');
+    el.innerHTML = h;
+  }catch(e){ el.innerHTML='<div class="sub">Could not load bets.</div>'; }
+}
+function bankSheet(kind){
+  const max = kind==="deposit" ? ME.balance : ME.bank, word = kind==="deposit" ? "Deposit" : "Withdraw";
+  layer.innerHTML = '<div class="sheet" id="shClose"><div><h3>'+word+'</h3><div class="sub">Available: '+fmt(max)+' · minimum 100</div>'
+   + '<div class="mt"><input type="number" id="amt" inputmode="numeric" placeholder="Amount"></div>'
+   + '<div class="chips mt"><button class="chip" data-pct="25">25%</button><button class="chip" data-pct="50">50%</button><button class="chip" data-pct="100">Max</button></div>'
+   + '<div class="row mt"><button class="btn ghost" id="shNo">Cancel</button><button class="btn" id="shGo" data-kind="'+kind+'">Confirm</button></div></div></div>';
+  window.__max = max;
+}
+async function doBank(kind){
+  const v = parseInt(($("#amt")||{}).value, 10);
+  if (!(v>=100)){ toast("Enter at least 100."); return; }
+  const b=$("#shGo"); if(b) b.disabled=true;
+  try{ const d=await api("/api/bank",{kind:kind,amount:v}); haptic("ok"); layer.innerHTML=""; await loadMe(); render(); toast((kind==="deposit"?"Deposited ":"Withdrew ")+fmt(v)); }
+  catch(e){ haptic("err"); toast(e.message); if(b) b.disabled=false; }
+}
+
+/* ---------------- shell ---------------- */
+function render(){
+  if (TAB==="home") appEl.innerHTML = viewHome();
+  else if (TAB==="play") appEl.innerHTML = viewPlay();
+  else if (TAB==="cricket") { appEl.innerHTML = viewCricket(); if (SUB==="card") loadCard(); }
+  else if (TAB==="wallet") { appEl.innerHTML = viewWallet(); loadBets(); }
+  else { appEl.innerHTML = viewTop(); loadTop(); }
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on", b.dataset.t===TAB));
+  navDot();
+}
+function go(t){ TAB=t; SUB=null; render(); window.scrollTo(0,0); }
+document.addEventListener("click", e=>{
+  const t = e.target;
+  let x;
+  if ((x=t.closest("nav button")) && ME){ haptic(); go(x.dataset.t); return; }
+  if ((x=t.closest("[data-go]"))){ go(x.dataset.go); return; }
+  if (t.closest("#bClaim")) return doClaim();
+  if (t.closest("#bSpin")) return doSpin();
+  if (t.closest("#bInt")) return doInterest();
+  if (t.closest("#bCmp")){ SUB="compare"; render(); return; }
+  if (t.closest("#bCard")){ SUB="card"; render(); return; }
+  if (t.closest("#bBack")){ SUB=null; render(); return; }
+  if (t.closest("#bSend")) return sendCard();
+  if ((x=t.closest("[data-cmp]"))){ runCompare(x.dataset.cmp); return; }
+  if ((x=t.closest("[data-cmpgo]"))){ if(+x.dataset.cmpgo===ME.id) return; TAB="cricket"; SUB="compare"; render(); runCompare(x.dataset.cmpgo); window.scrollTo(0,0); return; }
+  if ((x=t.closest(".chip[data-k]"))){ KIND=x.dataset.k; render(); return; }
+  if ((x=t.closest("[data-bank]"))){ bankSheet(x.dataset.bank); return; }
+  if ((x=t.closest("[data-pct]"))){ const el=$("#amt"); if(el) el.value = Math.floor(window.__max*(+x.dataset.pct)/100); return; }
+  if (t.closest("#shGo")) return doBank($("#shGo").dataset.kind);
+  if (t.closest("#shNo") || t.closest("#shOk") || t.id==="shClose"){ layer.innerHTML=""; return; }
+});
+document.addEventListener("input", e=>{ if (e.target.id==="cq"){ clearTimeout(cqT); const v=e.target.value; cqT=setTimeout(()=>doSearch(v),300); } });
+(async()=>{
+  if (!tg || !tg.initData){ message("📱 Please open this app from the CL Bot in Telegram."); return; }
+  try{
+    await loadMe();
+    if (!ME.registered){ message("❌ You are not registered yet.<br>Send /start to the bot first."); return; }
+    $("#nav").classList.remove("hide"); render();
+  }catch(e){ message("⚠️ Could not load your data.<br>Please close and open the app again."); }
+})();
+</script></body></html>

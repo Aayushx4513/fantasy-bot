@@ -1,10 +1,21 @@
-import asyncio, hashlib, hmac, json, os, threading, time
+import asyncio, hashlib, hmac, json, os, random, threading, time
+from datetime import datetime, date, timedelta, timezone
 from urllib.parse import parse_qsl
-from flask import request, jsonify, Response
+from flask import request, jsonify, Response, send_file
+import io
 
+IST = timezone(timedelta(hours=5, minutes=30))
+_HERE = os.path.dirname(os.path.abspath(__file__))
 _loop = None
 _pool = None
 _cfg = {}
+_recent = {}
+_avatars = {}
+
+CLAIM_REWARD = 500
+SPIN_MIN, SPIN_MAX = 1000, 10000
+MIN_BANK = 100
+MAX_AMT = 10 ** 12
 
 TOPS = {
     "richest": ("users", "balance"),
@@ -15,12 +26,13 @@ TOPS = {
     "ducks": ("cricket_stats", "ducks"),
 }
 
+# ---------------- loop / db ----------------
 def _start_loop():
     global _loop
     _loop = asyncio.new_event_loop()
     threading.Thread(target=_loop.run_forever, daemon=True).start()
 
-def _run(coro, timeout=15):
+def _run(coro, timeout=20):
     return asyncio.run_coroutine_threadsafe(coro, _loop).result(timeout=timeout)
 
 async def _get_pool():
@@ -46,8 +58,33 @@ async def _fetchval(q, *a):
     async with p.acquire(timeout=10) as c:
         return await c.fetchval(q, *a)
 
+async def _tx(uid, fn):
+    """Run fn(conn) in one transaction, serialised per user."""
+    p = await _get_pool()
+    async with p.acquire(timeout=10) as c:
+        async with c.transaction():
+            await c.execute("SELECT pg_advisory_xact_lock($1)", uid)
+            return await fn(c)
+
+async def _safe(coro, default=None):
+    try:
+        return await coro
+    except Exception as e:
+        print(f"miniapp query error: {e}")
+        return default
+
+async def _init_tables():
+    await _safe(_run_sql("""CREATE TABLE IF NOT EXISTS bet_log (
+        id SERIAL PRIMARY KEY, user_id BIGINT, team1 TEXT, team2 TEXT, bet_team TEXT,
+        amount BIGINT, payout BIGINT, won INT, ts TIMESTAMPTZ DEFAULT NOW())"""))
+
+async def _run_sql(q, *a):
+    p = await _get_pool()
+    async with p.acquire(timeout=10) as c:
+        return await c.execute(q, *a)
+
+# ---------------- auth ----------------
 def verify_init_data(init_data, token, max_age=86400):
-    """Telegram WebApp initData check. Returns the user dict or None."""
     try:
         pairs = dict(parse_qsl(init_data, keep_blank_values=True))
         got = pairs.pop("hash", None)
@@ -74,73 +111,356 @@ def _json(data, code=200):
     r.headers["Cache-Control"] = "no-store"
     return r
 
-async def _safe(coro, default=None):
-    try:
-        return await coro
-    except Exception as e:
-        print(f"miniapp query error: {e}")
-        return default
+def _too_fast(uid, key, gap=1.0):
+    now = time.time()
+    k = (uid, key)
+    if now - _recent.get(k, 0) < gap:
+        return True
+    _recent[k] = now
+    return False
 
+# ---------------- helpers ----------------
+def _as_date(x):
+    if x is None:
+        return None
+    if isinstance(x, datetime):
+        return x.date()
+    if isinstance(x, date):
+        return x
+    try:
+        return date.fromisoformat(str(x)[:10])
+    except Exception:
+        return None
+
+def _parse_dt(x):
+    try:
+        d = datetime.fromisoformat(str(x))
+    except Exception:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=IST)
+
+def interest_rate(bank_bal):
+    if bank_bal <= 1000000:
+        return 0.05
+    if bank_bal <= 5000000:
+        return 0.03
+    if bank_bal <= 10000000:
+        return 0.015
+    if bank_bal <= 20000000:
+        return 0.01
+    return 0.005
+
+def _midnight_ts_local():
+    n = datetime.now()
+    return int((datetime(n.year, n.month, n.day) + timedelta(days=1)).timestamp() - 0)
+
+def _midnight_ts_ist():
+    n = datetime.now(IST)
+    return int((datetime(n.year, n.month, n.day, tzinfo=IST) + timedelta(days=1)).timestamp())
+# ---------------- state ----------------
 async def _me(uid, tg_name):
     u = await _safe(_fetchrow("SELECT name, balance, points, won, total FROM users WHERE user_id = $1", uid))
     if not u:
         return {"registered": False}
-    bank = await _safe(_fetchval("SELECT balance FROM bank WHERE user_id = $1", uid), 0) or 0
+    brow = await _safe(_fetchrow("SELECT balance, last_interest FROM bank WHERE user_id = $1", uid))
+    bank = int(brow["balance"] or 0) if brow else 0
     s = await _safe(_fetchrow("SELECT runs, wickets, wins, losses, highest_score, ducks FROM cricket_stats WHERE user_id = $1", uid))
     st = dict(s) if s else {"runs": 0, "wickets": 0, "wins": 0, "losses": 0, "highest_score": 0, "ducks": 0}
+    st = {k: int(v or 0) for k, v in st.items()}
     ranks = {}
-    mine = {"richest": u["balance"], "runs": st["runs"], "wickets": st["wickets"], "wins": st["wins"],
-            "highest": st["highest_score"], "ducks": st["ducks"]}
-    for k, (tbl, col) in TOPS.items():
-        if k == "ducks":
-            continue
-        n = await _safe(_fetchval(f"SELECT 1 + COUNT(*) FROM {tbl} WHERE {col} > $1", int(mine[k] or 0)))
+    mine = {"richest": u["balance"], "runs": st["runs"], "wickets": st["wickets"], "wins": st["wins"], "highest": st["highest_score"]}
+    for k, v in mine.items():
+        tbl, col = TOPS[k]
+        n = await _safe(_fetchval(f"SELECT 1 + COUNT(*) FROM {tbl} WHERE {col} > $1", int(v or 0)))
         ranks[k] = int(n) if n else None
     ach = await _safe(_fetch("SELECT achievement FROM achievements WHERE user_id = $1", uid), [])
+    last_claim = _as_date(await _safe(_fetchval("SELECT last_claim FROM claim WHERE user_id = $1", uid)))
+    last_spin = _as_date(await _safe(_fetchval("SELECT last_claim FROM spin WHERE user_id = $1", uid)))
+    claim_ok = last_claim != datetime.now().date()
+    spin_ok = last_spin != datetime.now(IST).date()
+    nxt = None
+    if brow and brow["last_interest"]:
+        d = _parse_dt(brow["last_interest"])
+        if d:
+            nxt = int((d + timedelta(hours=24)).timestamp())
+    int_ready = bool(brow) and (nxt is None or time.time() >= nxt) and bank > 0
     return {"registered": True, "id": uid, "name": u["name"] or tg_name, "balance": int(u["balance"] or 0),
-            "bank": int(bank), "points": int(u["points"] or 0), "won": int(u["won"] or 0), "total": int(u["total"] or 0),
-            "stats": st, "ranks": ranks, "achievements": [r["achievement"] for r in ach]}
+            "bank": bank, "points": int(u["points"] or 0), "won": int(u["won"] or 0), "total": int(u["total"] or 0),
+            "stats": st, "ranks": ranks, "achievements": [r["achievement"] for r in ach],
+            "claim": {"ok": claim_ok, "reward": CLAIM_REWARD, "next": None if claim_ok else _midnight_ts_local()},
+            "spin": {"ok": spin_ok, "min": SPIN_MIN, "max": SPIN_MAX, "next": None if spin_ok else _midnight_ts_ist()},
+            "interest": {"ready": int_ready, "next": nxt, "rate": interest_rate(bank), "est": int(bank * interest_rate(bank))}}
 
 async def _top(kind, uid):
     tbl, col = TOPS[kind]
     rows = await _fetch(f"SELECT user_id, name, {col} AS v FROM {tbl} WHERE {col} > 0 ORDER BY {col} DESC LIMIT 20")
-    return [{"rank": i + 1, "name": (r["name"] or "Player"), "value": int(r["v"]), "me": r["user_id"] == uid}
+    return [{"rank": i + 1, "id": r["user_id"], "name": (r["name"] or "Player"), "value": int(r["v"]), "me": r["user_id"] == uid}
             for i, r in enumerate(rows)]
 
+# ---------------- actions (same rules as the bot commands) ----------------
+async def _a_claim(uid):
+    async def fn(c):
+        if not await c.fetchval("SELECT 1 FROM users WHERE user_id = $1", uid):
+            return {"error": "Send /start to the bot first."}
+        today = datetime.now().date()
+        if _as_date(await c.fetchval("SELECT last_claim FROM claim WHERE user_id = $1", uid)) == today:
+            return {"error": "Already claimed today. Come back tomorrow."}
+        await c.execute("INSERT INTO claim (user_id, last_claim) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET last_claim = $2", uid, today)
+        await c.execute("UPDATE users SET balance = balance + $1 WHERE user_id = $2", CLAIM_REWARD, uid)
+        bal = await c.fetchval("SELECT balance FROM users WHERE user_id = $1", uid)
+        return {"ok": True, "reward": CLAIM_REWARD, "balance": int(bal)}
+    return await _tx(uid, fn)
+
+async def _a_spin(uid):
+    async def fn(c):
+        if not await c.fetchval("SELECT 1 FROM users WHERE user_id = $1", uid):
+            return {"error": "Send /start to the bot first."}
+        now = datetime.now(IST)
+        last = await c.fetchval("SELECT last_claim FROM spin WHERE user_id = $1", uid)
+        if last:
+            d = _parse_dt(last)
+            if d and d.astimezone(IST).date() == now.date():
+                return {"error": "Already spun today. Come back tomorrow."}
+        amount = random.randint(SPIN_MIN, SPIN_MAX)
+        await c.execute("INSERT INTO spin (user_id, last_claim) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET last_claim = $2", uid, now.isoformat())
+        await c.execute("UPDATE users SET balance = balance + $1 WHERE user_id = $2", amount, uid)
+        bal = await c.fetchval("SELECT balance FROM users WHERE user_id = $1", uid)
+        return {"ok": True, "amount": amount, "balance": int(bal)}
+    return await _tx(uid, fn)
+
+async def _a_bank(uid, kind, amount):
+    async def fn(c):
+        if not await c.fetchval("SELECT 1 FROM users WHERE user_id = $1", uid):
+            return {"error": "Send /start to the bot first."}
+        await c.execute("INSERT INTO bank (user_id, balance, last_interest) VALUES ($1, 0, $2) ON CONFLICT (user_id) DO NOTHING", uid, datetime.now(IST).isoformat())
+        wallet = int(await c.fetchval("SELECT balance FROM users WHERE user_id = $1", uid))
+        bank = int(await c.fetchval("SELECT balance FROM bank WHERE user_id = $1", uid))
+        if kind == "deposit":
+            if wallet < amount:
+                return {"error": f"Not enough in wallet. You have {wallet:,}."}
+            await c.execute("UPDATE users SET balance = balance - $1 WHERE user_id = $2", amount, uid)
+            await c.execute("UPDATE bank SET balance = balance + $1 WHERE user_id = $2", amount, uid)
+            wallet, bank = wallet - amount, bank + amount
+        else:
+            if bank < amount:
+                return {"error": f"Not enough in bank. You have {bank:,}."}
+            await c.execute("UPDATE users SET balance = balance + $1 WHERE user_id = $2", amount, uid)
+            await c.execute("UPDATE bank SET balance = balance - $1 WHERE user_id = $2", amount, uid)
+            wallet, bank = wallet + amount, bank - amount
+        return {"ok": True, "balance": wallet, "bank": bank}
+    return await _tx(uid, fn)
+
+async def _a_interest(uid):
+    async def fn(c):
+        if not await c.fetchval("SELECT 1 FROM users WHERE user_id = $1", uid):
+            return {"error": "Send /start to the bot first."}
+        now = datetime.now(IST)
+        await c.execute("INSERT INTO bank (user_id, balance, last_interest) VALUES ($1, 0, $2) ON CONFLICT (user_id) DO NOTHING", uid, now.isoformat())
+        row = await c.fetchrow("SELECT balance, last_interest FROM bank WHERE user_id = $1", uid)
+        bal = int(row["balance"] or 0)
+        d = _parse_dt(row["last_interest"]) if row["last_interest"] else None
+        if d and now < d + timedelta(hours=24):
+            return {"error": "Interest is not ready yet."}
+        if bal <= 0:
+            return {"error": "Deposit something in the bank first."}
+        rate = interest_rate(bal)
+        interest = int(bal * rate)
+        await c.execute("UPDATE bank SET balance = $1, last_interest = $2 WHERE user_id = $3", bal + interest, now.isoformat(), uid)
+        return {"ok": True, "rate": rate, "interest": interest, "bank": bal + interest}
+    return await _tx(uid, fn)
+
+# ---------------- compare / search / bets ----------------
+async def _stats_of(pid):
+    r = await _fetchrow("SELECT name, runs, wickets, wins, losses, highest_score, ducks FROM cricket_stats WHERE user_id = $1", pid)
+    if not r:
+        return None
+    d = dict(r)
+    name = d.pop("name", None) or "Player"
+    return {"id": pid, "name": name, "stats": {k: int(v or 0) for k, v in d.items()}}
+
+async def _search(q):
+    q = q.strip()[:30]
+    if not q:
+        return []
+    rows = await _fetch("SELECT user_id, name FROM cricket_stats WHERE CAST(user_id AS TEXT) = $1 OR LOWER(COALESCE(name, '')) LIKE $2 ORDER BY runs DESC LIMIT 8",
+                        q, "%" + q.lower().replace("%", "").replace("_", "") + "%")
+    return [{"id": r["user_id"], "name": r["name"] or "Player"} for r in rows]
+
+async def _bets(uid):
+    active = await _safe(_fetch("SELECT m.team1, m.team2, b.team, b.amount, m.locked FROM bets b JOIN matches m ON b.match_id = m.id WHERE b.user_id = $1 ORDER BY b.id DESC", uid), [])
+    hist = await _safe(_fetch("SELECT team1, team2, bet_team, amount, payout, won, ts FROM bet_log WHERE user_id = $1 ORDER BY id DESC LIMIT 30", uid), [])
+    summ = await _safe(_fetchrow("SELECT COUNT(*) AS n, COALESCE(SUM(won), 0) AS w, COALESCE(SUM(payout - amount), 0) AS net, COALESCE(SUM(amount), 0) AS staked FROM bet_log WHERE user_id = $1", uid))
+    n = int(summ["n"]) if summ else 0
+    w = int(summ["w"]) if summ else 0
+    return {"active": [{"t1": r["team1"], "t2": r["team2"], "pick": r["team"], "amount": int(r["amount"]), "locked": bool(r["locked"])} for r in active],
+            "history": [{"t1": r["team1"], "t2": r["team2"], "pick": r["bet_team"], "amount": int(r["amount"]), "payout": int(r["payout"]),
+                         "won": bool(r["won"]), "ts": str(r["ts"])[:16]} for r in hist],
+            "summary": {"bets": n, "won": w, "lost": n - w, "net": int(summ["net"]) if summ else 0, "staked": int(summ["staked"]) if summ else 0}}
+
+# ---------------- card ----------------
+def _tg_api(method, **params):
+    import urllib.request, urllib.parse
+    url = f"https://api.telegram.org/bot{_cfg['token']}/{method}?" + urllib.parse.urlencode(params)
+    with urllib.request.urlopen(url, timeout=8) as r:
+        return json.loads(r.read())
+
+def _avatar_bytes(uid):
+    hit = _avatars.get(uid)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    data = None
+    try:
+        ph = _tg_api("getUserProfilePhotos", user_id=uid, limit=1)
+        photos = ph.get("result", {}).get("photos", [])
+        if photos:
+            fid = photos[0][-1]["file_id"]
+            fp = _tg_api("getFile", file_id=fid)["result"]["file_path"]
+            import urllib.request
+            with urllib.request.urlopen(f"https://api.telegram.org/file/bot{_cfg['token']}/{fp}", timeout=10) as r:
+                data = r.read()
+    except Exception as e:
+        print(f"miniapp avatar error: {e}")
+    _avatars[uid] = (time.time(), data)
+    return data
+
+def _make_card(uid, name):
+    import mycard
+    wait = mycard.COOLDOWN - (time.time() - mycard._last.get(uid, 0))
+    if wait > 0:
+        return None, int(wait)
+    st = _run(_fetchrow("SELECT * FROM cricket_stats WHERE user_id = $1", uid))
+    mycard._last[uid] = time.time()
+    try:
+        buf = mycard.build_card(name, dict(st) if st else {}, _avatar_bytes(uid), uid)
+    except Exception:
+        mycard._last.pop(uid, None)
+        raise
+    return buf.getvalue(), 0
+
+def _send_photo(uid, data, caption):
+    import httpx
+    r = httpx.post(f"https://api.telegram.org/bot{_cfg['token']}/sendPhoto", data={"chat_id": uid, "caption": caption},
+                   files={"photo": ("card.jpg", data, "image/jpeg")}, timeout=20)
+    return r.status_code == 200
+
+# ---------------- routes ----------------
 def setup_miniapp(flask_app, token, database_url):
     _cfg["token"], _cfg["dsn"] = token, database_url
     _start_loop()
+    try:
+        _run(_init_tables())
+    except Exception as e:
+        print(f"miniapp init error: {e}")
+
+    def guard(fn):
+        def wrapper(*a, **k):
+            u = _auth()
+            if not u:
+                return _json({"error": "auth"}, 401)
+            try:
+                return fn(u, *a, **k)
+            except Exception as e:
+                import traceback
+                print("miniapp route error:\n" + traceback.format_exc())
+                return _json({"error": "Something went wrong. Try again."}, 500)
+        wrapper.__name__ = fn.__name__
+        return wrapper
 
     @flask_app.route("/app")
     def miniapp_page():
-        r = Response(INDEX_HTML, mimetype="text/html")
+        with open(os.path.join(_HERE, "miniapp_ui.html"), encoding="utf-8") as f:
+            r = Response(f.read(), mimetype="text/html")
         r.headers["Cache-Control"] = "no-store"
         return r
 
     @flask_app.route("/api/me")
-    def api_me():
-        u = _auth()
-        if not u:
-            return _json({"error": "auth"}, 401)
-        try:
-            return _json(_run(_me(u["id"], u.get("first_name", "Player"))))
-        except Exception as e:
-            print(f"miniapp /api/me error: {e}")
-            return _json({"error": "server"}, 500)
+    @guard
+    def api_me(u):
+        return _json(_run(_me(u["id"], u.get("first_name", "Player"))))
 
     @flask_app.route("/api/top")
-    def api_top():
-        u = _auth()
-        if not u:
-            return _json({"error": "auth"}, 401)
+    @guard
+    def api_top(u):
         kind = request.args.get("kind", "richest")
         if kind not in TOPS:
             return _json({"error": "bad kind"}, 400)
+        return _json({"kind": kind, "rows": _run(_top(kind, u["id"]))})
+
+    def action(name, coro_fn):
+        def view(u):
+            if _too_fast(u["id"], name):
+                return _json({"error": "Too fast. Wait a second."}, 429)
+            res = _run(coro_fn(u))
+            return _json(res, 400 if res.get("error") else 200)
+        view.__name__ = "act_" + name
+        flask_app.route("/api/" + name, methods=["POST"])(guard(view))
+
+    action("claim", lambda u: _a_claim(u["id"]))
+    action("spin", lambda u: _a_spin(u["id"]))
+    action("interest", lambda u: _a_interest(u["id"]))
+
+    @flask_app.route("/api/bank", methods=["POST"])
+    @guard
+    def api_bank(u):
+        if _too_fast(u["id"], "bank"):
+            return _json({"error": "Too fast. Wait a second."}, 429)
+        body = request.get_json(silent=True) or {}
+        kind = body.get("kind")
         try:
-            return _json({"kind": kind, "rows": _run(_top(kind, u["id"]))})
-        except Exception as e:
-            print(f"miniapp /api/top error: {e}")
-            return _json({"error": "server"}, 500)
+            amount = int(body.get("amount"))
+        except Exception:
+            return _json({"error": "Enter a valid amount."}, 400)
+        if kind not in ("deposit", "withdraw"):
+            return _json({"error": "bad action"}, 400)
+        if amount < MIN_BANK:
+            return _json({"error": f"Minimum is {MIN_BANK} credits."}, 400)
+        if amount > MAX_AMT:
+            return _json({"error": "Amount too large."}, 400)
+        res = _run(_a_bank(u["id"], kind, amount))
+        return _json(res, 400 if res.get("error") else 200)
+
+    @flask_app.route("/api/search")
+    @guard
+    def api_search(u):
+        return _json({"rows": _run(_search(request.args.get("q", "")))})
+
+    @flask_app.route("/api/compare")
+    @guard
+    def api_compare(u):
+        try:
+            other = int(request.args.get("id", ""))
+        except Exception:
+            return _json({"error": "bad id"}, 400)
+        a, b = _run(_stats_of(u["id"])), _run(_stats_of(other))
+        if not b:
+            return _json({"error": "Player not found."}, 404)
+        if not a:
+            a = {"id": u["id"], "name": u.get("first_name", "You"), "stats": {k: 0 for k in b["stats"]}}
+        return _json({"me": a, "other": b})
+
+    @flask_app.route("/api/bets")
+    @guard
+    def api_bets(u):
+        return _json(_run(_bets(u["id"])))
+
+    @flask_app.route("/api/card")
+    @guard
+    def api_card(u):
+        data, wait = _make_card(u["id"], u.get("first_name", "Player"))
+        if data is None:
+            return _json({"error": f"Please wait {wait // 60}m {wait % 60}s before making another card.", "wait": wait}, 429)
+        r = Response(data, mimetype="image/jpeg")
+        r.headers["Cache-Control"] = "no-store"
+        return r
+
+    @flask_app.route("/api/card/send", methods=["POST"])
+    @guard
+    def api_card_send(u):
+        data, wait = _make_card(u["id"], u.get("first_name", "Player"))
+        if data is None:
+            return _json({"error": f"Please wait {wait // 60}m {wait % 60}s before making another card."}, 429)
+        ok = _send_photo(u["id"], data, "🏏 Your CL Bot player card")
+        return _json({"ok": ok} if ok else {"error": "Could not send. Start the bot in private chat first."}, 200 if ok else 400)
 
 def make_app_command():
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
@@ -149,135 +469,9 @@ def make_app_command():
         url = base.rstrip("/") + "/app"
         if update.effective_chat.type == "private":
             kb = InlineKeyboardMarkup([[InlineKeyboardButton("🏏 Open CL App", web_app=WebAppInfo(url=url))]])
-            await update.message.reply_text("📱 Your CL Bot app — profile, stats, leaderboards and wallet.", reply_markup=kb)
+            await update.message.reply_text("📱 Your CL Bot app — spin, claim, bank, stats, card and leaderboards.", reply_markup=kb)
         else:
             me = await context.bot.get_me()
             kb = InlineKeyboardMarkup([[InlineKeyboardButton("📱 Open in private chat", url=f"https://t.me/{me.username}")]])
             await update.message.reply_text("📱 Send /app to me in private chat to open the CL app.", reply_markup=kb)
     return app_cmd
-
-INDEX_HTML = r"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<title>CL Bot</title>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
-<style>
-:root{--bg:#070b1f;--bg2:#0d1640;--card:#111a4a;--line:#2a3a8a;--gold:#ffc83d;--gold2:#ff9d00;--txt:#f4f6ff;--mut:#8f9bd1;--ok:#43d17a;--bad:#ff5d6c}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,"Segoe UI",Roboto,sans-serif}
-body{min-height:100vh;background:radial-gradient(1200px 500px at 50% -10%,#1b2a7a 0%,transparent 60%),var(--bg);padding:16px 16px 92px}
-h1,h2,h3{margin:0}
-.top{display:flex;align-items:center;gap:14px;margin:6px 0 18px}
-.av{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:26px;color:#1a1200;background:linear-gradient(145deg,var(--gold),var(--gold2));box-shadow:0 0 0 3px #0d1640,0 0 0 5px var(--gold)}
-.nm{font-size:20px;font-weight:800;line-height:1.15;word-break:break-word}.sub{color:var(--mut);font-size:13px;margin-top:2px}
-.hero{border-radius:20px;padding:18px;background:linear-gradient(135deg,#1c2a7c,#101a55);border:1px solid var(--line);box-shadow:0 10px 30px #0008}
-.lbl{color:var(--mut);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
-.big{font-size:38px;font-weight:900;margin:4px 0 2px;color:var(--gold);letter-spacing:-.5px}
-.row{display:flex;gap:10px}.row>*{flex:1}
-.mini{background:#0b1240;border:1px solid var(--line);border-radius:14px;padding:12px}
-.mini b{display:block;font-size:20px;margin-top:2px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
-.tile{background:linear-gradient(160deg,#142066,#0c1342);border:1px solid var(--line);border-radius:16px;padding:14px;text-align:center}
-.tile .ic{font-size:26px}.tile .v{font-size:30px;font-weight:900;margin:2px 0}.tile .k{color:var(--gold);font-size:12px;font-weight:800;letter-spacing:.1em}
-.sec{margin:20px 0 8px;font-size:13px;color:var(--mut);letter-spacing:.08em;text-transform:uppercase}
-.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
-.chip{flex:none;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:#0b1240;color:var(--txt);font-weight:700;font-size:13px}
-.chip.on{background:linear-gradient(145deg,var(--gold),var(--gold2));color:#1a1200;border-color:transparent}
-.list{margin-top:10px;display:flex;flex-direction:column;gap:8px}
-.li{display:flex;align-items:center;gap:12px;background:#0b1240;border:1px solid var(--line);border-radius:14px;padding:11px 14px}
-.li.me{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
-.rk{width:30px;text-align:center;font-weight:900;color:var(--mut)}.li:nth-child(1) .rk{color:#ffd54a}.li:nth-child(2) .rk{color:#d5dbe8}.li:nth-child(3) .rk{color:#e09a5a}
-.ln{flex:1;min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lv{font-weight:900;color:var(--gold)}
-.badge{display:inline-block;margin:4px 6px 0 0;padding:6px 10px;border-radius:10px;background:#0b1240;border:1px solid var(--line);font-size:13px}
-.rank{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #1d2a6e}.rank:last-child{border:0}.rank b{color:var(--gold)}
-nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#080e2ae6;backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 8px calc(8px + env(safe-area-inset-bottom))}
-nav button{flex:1;background:none;border:0;color:var(--mut);font-weight:700;font-size:11px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px}
-nav button i{font-style:normal;font-size:22px}nav button.on{color:var(--gold)}
-.msg{text-align:center;color:var(--mut);padding:60px 20px;line-height:1.6}.sk{height:80px;border-radius:16px;background:linear-gradient(90deg,#0e1747,#16226a,#0e1747);background-size:200% 100%;animation:sh 1.2s infinite;margin-bottom:12px}
-@keyframes sh{to{background-position:-200% 0}}.hide{display:none}
-</style></head><body>
-<div id="app"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
-<nav id="nav" class="hide">
-<button data-t="home" class="on"><i>🏠</i>Home</button>
-<button data-t="cricket"><i>🏏</i>Cricket</button>
-<button data-t="top"><i>🏆</i>Top</button>
-<button data-t="wallet"><i>💰</i>Wallet</button>
-</nav>
-<script>
-const tg = window.Telegram && window.Telegram.WebApp;
-if (tg) { try { tg.ready(); tg.expand(); tg.setHeaderColor("#070b1f"); tg.setBackgroundColor("#070b1f"); } catch(e){} }
-const $ = s => document.querySelector(s);
-const app = $("#app");
-let ME = null, TAB = "home", KIND = "richest";
-const fmt = n => Number(n||0).toLocaleString("en-IN");
-const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-async function api(path){
-  const r = await fetch(path, {headers: {"X-Init-Data": (tg && tg.initData) || ""}});
-  if (!r.ok) throw new Error(r.status);
-  return r.json();
-}
-function message(t){ app.innerHTML = '<div class="msg">'+t+'</div>'; $("#nav").classList.add("hide"); }
-function initial(n){ const c = (String(n||"?").match(/[A-Za-z0-9]/)||["?"])[0]; return c.toUpperCase(); }
-function ordinal(n){ return n ? "#"+fmt(n) : "-"; }
-function viewHome(){
-  const m = ME, s = m.stats;
-  return '<div class="top"><div class="av">'+esc(initial(m.name))+'</div><div><div class="nm">'+esc(m.name)+'</div><div class="sub">ID '+m.id+'</div></div></div>'
-  + '<div class="hero"><div class="lbl">Wallet balance</div><div class="big">'+fmt(m.balance)+'</div><div class="sub">Bank: '+fmt(m.bank)+' &nbsp;·&nbsp; Net worth: '+fmt(m.balance+m.bank)+'</div></div>'
-  + '<div class="sec">Quick stats</div><div class="row">'
-  + '<div class="mini"><span class="lbl">Runs</span><b>'+fmt(s.runs)+'</b></div>'
-  + '<div class="mini"><span class="lbl">Wickets</span><b>'+fmt(s.wickets)+'</b></div>'
-  + '<div class="mini"><span class="lbl">Wins</span><b>'+fmt(s.wins)+'</b></div></div>'
-  + '<div class="sec">Your ranks</div><div class="mini">'
-  + rankRow("Richest",m.ranks.richest)+rankRow("Top runs",m.ranks.runs)+rankRow("Top wickets",m.ranks.wickets)+rankRow("Most wins",m.ranks.wins)+rankRow("Highest score",m.ranks.highest)+'</div>';
-}
-function rankRow(k,v){ return '<div class="rank"><span>'+k+'</span><b>'+ordinal(v)+'</b></div>'; }
-function viewCricket(){
-  const s = ME.stats, t=[["🏏","RUNS",s.runs],["🎯","WICKETS",s.wickets],["🏆","HIGHEST",s.highest_score],["✅","WINS",s.wins],["❌","LOSSES",s.losses],["🦆","DUCKS",s.ducks]];
-  const played = (s.wins||0)+(s.losses||0), wr = played ? Math.round(100*s.wins/played) : 0;
-  return '<h2>Cricket stats</h2><div class="sub">Win rate '+wr+'% · '+played+' matches</div><div class="grid">'
-   + t.map(x=>'<div class="tile"><div class="ic">'+x[0]+'</div><div class="v">'+fmt(x[2])+'</div><div class="k">'+x[1]+'</div></div>').join("")+'</div>'
-   + '<div class="sec">Tip</div><div class="sub">Send /mycard in the bot to get your player card image.</div>';
-}
-const KINDS=[["richest","💰 Richest"],["runs","🏏 Runs"],["wickets","🎯 Wickets"],["wins","✅ Wins"],["highest","🏆 Highest"],["ducks","🦆 Ducks"]];
-function viewTop(){
-  return '<h2>Leaderboard</h2><div class="chips" style="margin-top:12px">'
-   + KINDS.map(k=>'<button class="chip'+(k[0]===KIND?' on':'')+'" data-k="'+k[0]+'">'+k[1]+'</button>').join("")
-   + '</div><div id="list" class="list"><div class="sk"></div><div class="sk"></div></div>';
-}
-async function loadTop(){
-  try{
-    const d = await api("/api/top?kind="+KIND);
-    $("#list").innerHTML = d.rows.length ? d.rows.map(r=>'<div class="li'+(r.me?' me':'')+'"><div class="rk">'+r.rank+'</div><div class="ln">'+esc(r.name)+(r.me?' (you)':'')+'</div><div class="lv">'+fmt(r.value)+'</div></div>').join("")
-      : '<div class="msg">No data yet.</div>';
-  }catch(e){ $("#list").innerHTML='<div class="msg">Could not load. Try again.</div>'; }
-}
-function viewWallet(){
-  const m = ME, win = m.total ? Math.round(100*m.won/m.total) : 0;
-  return '<h2>Wallet</h2><div class="hero" style="margin-top:12px"><div class="lbl">Net worth</div><div class="big">'+fmt(m.balance+m.bank)+'</div></div>'
-   + '<div class="row" style="margin-top:12px"><div class="mini"><span class="lbl">In hand</span><b>'+fmt(m.balance)+'</b></div><div class="mini"><span class="lbl">In bank</span><b>'+fmt(m.bank)+'</b></div></div>'
-   + '<div class="row" style="margin-top:12px"><div class="mini"><span class="lbl">Points</span><b>'+fmt(m.points)+'</b></div><div class="mini"><span class="lbl">Games won</span><b>'+m.won+'/'+m.total+' ('+win+'%)</b></div></div>'
-   + '<div class="sec">Achievements</div><div>'+(m.achievements.length? m.achievements.map(a=>'<span class="badge">🏅 '+esc(a)+'</span>').join("") : '<div class="sub">No achievements yet.</div>')+'</div>'
-   + '<div class="sec">Coming soon</div><div class="sub">Spin, claim, bank deposit and games right inside the app.</div>';
-}
-function render(){
-  if (TAB==="home") app.innerHTML = viewHome();
-  else if (TAB==="cricket") app.innerHTML = viewCricket();
-  else if (TAB==="wallet") app.innerHTML = viewWallet();
-  else { app.innerHTML = viewTop(); loadTop(); }
-  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on", b.dataset.t===TAB));
-  window.scrollTo(0,0);
-}
-document.addEventListener("click", e=>{
-  const n = e.target.closest("nav button"); if (n && ME){ TAB=n.dataset.t; try{tg&&tg.HapticFeedback&&tg.HapticFeedback.selectionChanged()}catch(_){} render(); return; }
-  const c = e.target.closest(".chip"); if (c){ KIND=c.dataset.k; render(); }
-});
-(async()=>{
-  if (!tg || !tg.initData){ message("📱 Please open this app from the CL Bot in Telegram."); return; }
-  try{
-    ME = await api("/api/me");
-    if (!ME.registered){ message("❌ You are not registered yet.<br>Send /start to the bot first."); return; }
-    $("#nav").classList.remove("hide"); render();
-  }catch(e){ message("⚠️ Could not load your data.<br>Please close and open the app again."); }
-})();
-</script></body></html>
-"""

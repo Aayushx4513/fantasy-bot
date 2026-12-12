@@ -5413,6 +5413,10 @@ async def result(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
 
                 total_paid += win_amount
+                try:
+                    await db.execute("INSERT INTO bet_log (user_id, team1, team2, bet_team, amount, payout, won) VALUES ($1,$2,$3,$4,$5,$6,1)", user_id, match["team1"], match["team2"], bet_team, amount, win_amount)
+                except Exception as _e:
+                    print(f"bet_log error: {_e}")
                 winners_count += 1
 
             # ---------------- LOSING BET ----------------
@@ -5433,6 +5437,10 @@ async def result(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
 
                 losers_count += 1
+                try:
+                    await db.execute("INSERT INTO bet_log (user_id, team1, team2, bet_team, amount, payout, won) VALUES ($1,$2,$3,$4,$5,0,0)", user_id, match["team1"], match["team2"], bet_team, amount)
+                except Exception as _e:
+                    print(f"bet_log error: {_e}")
 
         # =====================================================
         # DELETE BETS + MATCH
