@@ -479,6 +479,12 @@ def setup_miniapp(flask_app, token, database_url):
         ok = _send_photo(u["id"], data, "🏏 Your CL Bot player card")
         return _json({"ok": ok} if ok else {"error": "Could not send. Start the bot in private chat first."}, 200 if ok else 400)
 
+    try:
+        import ludo, miniapp as _self
+        ludo.register(flask_app, guard, _self)
+    except Exception as e:
+        print(f"ludo init error: {e}")
+
 def make_app_command():
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
     async def app_cmd(update, context):
