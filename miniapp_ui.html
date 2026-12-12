@@ -76,6 +76,11 @@ const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) { try { tg.ready(); tg.expand(); tg.setHeaderColor("#070b1f"); tg.setBackgroundColor("#070b1f"); } catch(e){} }
 const $ = s => document.querySelector(s);
 const appEl = $("#app"), layer = $("#layer");
+let AVURL = null, AVTRIED = false;
+async function loadAvatar(){
+  if (AVURL || AVTRIED) return; AVTRIED = true;
+  try{ const r = await fetch('/api/avatar', {headers: hdr()}); if(!r.ok) return; AVURL = URL.createObjectURL(await r.blob()); const i=$('#avimg'); if(i){ i.src=AVURL; i.style.display='block'; } }catch(e){}
+}
 let ME = null, TAB = "home", SUB = null, KIND = "richest", WHEEL = 0, SPINNING = false, BETS = null;
 const fmt = n => Number(n||0).toLocaleString("en-IN");
 const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -105,7 +110,7 @@ function rankRow(k,v){ return '<div class="rank"><span>'+k+'</span><b>'+ordinal(
 function viewHome(){
   const m = ME, s = m.stats;
   const todo = []; if (m.claim.ok) todo.push("🎁 Daily claim"); if (m.spin.ok) todo.push("🎡 Daily spin"); if (m.interest.ready) todo.push("🏦 Bank interest");
-  return '<div class="head"><div class="av">'+esc(initial(m.name))+'</div><div><div class="nm">'+esc(m.name)+'</div><div class="sub">ID '+m.id+'</div></div></div>'
+  return '<div class="head"><div class="av" style="position:relative;overflow:hidden"><span>'+esc(initial(m.name))+'</span><img id="avimg" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover'+(AVURL?'':';display:none')+'"'+(AVURL?' src="'+AVURL+'"':'')+'></div><div><div class="nm">'+esc(m.name)+'</div><div class="sub">ID '+m.id+'</div></div></div>'
   + '<div class="hero"><div class="lbl">Wallet balance</div><div class="big">'+fmt(m.balance)+'</div><div class="sub">Bank: '+fmt(m.bank)+' &nbsp;·&nbsp; Net worth: '+fmt(m.balance+m.bank)+'</div></div>'
   + (todo.length ? '<div class="card mt" data-go="play" style="cursor:pointer"><h3>Ready to collect</h3><div class="sub">'+todo.join(" · ")+' — tap to open</div></div>' : '')
   + '<div class="sec">Quick stats</div><div class="row"><div class="mini"><span class="lbl">Runs</span><b>'+fmt(s.runs)+'</b></div><div class="mini"><span class="lbl">Wickets</span><b>'+fmt(s.wickets)+'</b></div><div class="mini"><span class="lbl">Wins</span><b>'+fmt(s.wins)+'</b></div></div>'
@@ -128,8 +133,8 @@ function wheelSvg(){
 }
 function viewPlay(){
   const m = ME, c = m.claim, sp = m.spin, it = m.interest;
-  return '<h2>Play</h2><div class="sub">Daily rewards — same rules as the bot</div>'
-  + '<div class="card mt"><h3>🎁 Daily claim</h3><div class="sub">+'+fmt(c.reward)+' credits (use /claim in CL Zone Group for 1,000)</div>'
+  return '<h2>Play</h2><div class="sub">Daily rewards — same as the bot, reset at 12:00 AM IST</div>'
+  + '<div class="card mt"><h3>🎁 Daily claim</h3><div class="sub">+'+fmt(c.reward)+' credits · one claim per day, shared with /claim · resets 12:00 AM IST</div>'
   + '<div class="mt">'+(c.ok ? '<button class="btn" id="bClaim">Claim '+fmt(c.reward)+'</button>' : '<button class="btn ghost" disabled>Next in <span data-ts="'+c.next+'">'+cd(c.next)+'</span></button>')+'</div></div>'
   + '<div class="card mt"><h3>🎡 Daily spin</h3><div class="sub">Win '+fmt(sp.min)+' – '+fmt(sp.max)+' credits</div>'
   + '<div class="wheelbox"><div class="ptr"></div><div class="hub">SPIN</div>'+wheelSvg()+'</div>'
@@ -276,7 +281,7 @@ async function doBank(kind){
 
 /* ---------------- shell ---------------- */
 function render(){
-  if (TAB==="home") appEl.innerHTML = viewHome();
+  if (TAB==="home") { appEl.innerHTML = viewHome(); loadAvatar(); }
   else if (TAB==="play") appEl.innerHTML = viewPlay();
   else if (TAB==="cricket") { appEl.innerHTML = viewCricket(); if (SUB==="card") loadCard(); }
   else if (TAB==="wallet") { appEl.innerHTML = viewWallet(); loadBets(); }

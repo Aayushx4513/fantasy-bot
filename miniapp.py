@@ -168,15 +168,18 @@ async def _me(uid, tg_name):
     st = dict(s) if s else {"runs": 0, "wickets": 0, "wins": 0, "losses": 0, "highest_score": 0, "ducks": 0}
     st = {k: int(v or 0) for k, v in st.items()}
     ranks = {}
-    mine = {"richest": u["balance"], "runs": st["runs"], "wickets": st["wickets"], "wins": st["wins"], "highest": st["highest_score"]}
+    mine = {"richest": int(u["balance"] or 0) + bank, "runs": st["runs"], "wickets": st["wickets"], "wins": st["wins"], "highest": st["highest_score"]}
     for k, v in mine.items():
         tbl, col = TOPS[k]
-        n = await _safe(_fetchval(f"SELECT 1 + COUNT(*) FROM {tbl} WHERE {col} > $1", int(v or 0)))
+        if k == "richest":
+            n = await _safe(_fetchval("SELECT 1 + COUNT(*) FROM (SELECT u.balance + COALESCE(b.balance, 0) AS t FROM users u LEFT JOIN bank b ON u.user_id = b.user_id) x WHERE t > $1", int(v or 0)))
+        else:
+            n = await _safe(_fetchval(f"SELECT 1 + COUNT(*) FROM {tbl} WHERE {col} > $1", int(v or 0)))
         ranks[k] = int(n) if n else None
     ach = await _safe(_fetch("SELECT achievement FROM achievements WHERE user_id = $1", uid), [])
     last_claim = _as_date(await _safe(_fetchval("SELECT last_claim FROM claim WHERE user_id = $1", uid)))
     last_spin = _as_date(await _safe(_fetchval("SELECT last_claim FROM spin WHERE user_id = $1", uid)))
-    claim_ok = last_claim != datetime.now().date()
+    claim_ok = last_claim != datetime.now(IST).date()
     spin_ok = last_spin != datetime.now(IST).date()
     nxt = None
     if brow and brow["last_interest"]:
@@ -187,13 +190,17 @@ async def _me(uid, tg_name):
     return {"registered": True, "id": uid, "name": u["name"] or tg_name, "balance": int(u["balance"] or 0),
             "bank": bank, "points": int(u["points"] or 0), "won": int(u["won"] or 0), "total": int(u["total"] or 0),
             "stats": st, "ranks": ranks, "achievements": [r["achievement"] for r in ach],
-            "claim": {"ok": claim_ok, "reward": CLAIM_REWARD, "next": None if claim_ok else _midnight_ts_local()},
+            "claim": {"ok": claim_ok, "reward": CLAIM_REWARD, "next": None if claim_ok else _midnight_ts_ist()},
             "spin": {"ok": spin_ok, "min": SPIN_MIN, "max": SPIN_MAX, "next": None if spin_ok else _midnight_ts_ist()},
             "interest": {"ready": int_ready, "next": nxt, "rate": interest_rate(bank), "est": int(bank * interest_rate(bank))}}
 
 async def _top(kind, uid):
     tbl, col = TOPS[kind]
-    rows = await _fetch(f"SELECT user_id, name, {col} AS v FROM {tbl} WHERE {col} > 0 ORDER BY {col} DESC LIMIT 20")
+    if kind == "richest":
+        rows = await _fetch("SELECT u.user_id, u.name, u.balance + COALESCE(b.balance, 0) AS v FROM users u LEFT JOIN bank b ON u.user_id = b.user_id ORDER BY v DESC LIMIT 20")
+        rows = [r for r in rows if (r["v"] or 0) > 0]
+    else:
+        rows = await _fetch(f"SELECT user_id, name, {col} AS v FROM {tbl} WHERE {col} > 0 ORDER BY {col} DESC LIMIT 20")
     return [{"rank": i + 1, "id": r["user_id"], "name": (r["name"] or "Player"), "value": int(r["v"]), "me": r["user_id"] == uid}
             for i, r in enumerate(rows)]
 
@@ -202,7 +209,7 @@ async def _a_claim(uid):
     async def fn(c):
         if not await c.fetchval("SELECT 1 FROM users WHERE user_id = $1", uid):
             return {"error": "Send /start to the bot first."}
-        today = datetime.now().date()
+        today = datetime.now(IST).date()
         if _as_date(await c.fetchval("SELECT last_claim FROM claim WHERE user_id = $1", uid)) == today:
             return {"error": "Already claimed today. Come back tomorrow."}
         await c.execute("INSERT INTO claim (user_id, last_claim) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET last_claim = $2", uid, today)
@@ -323,19 +330,19 @@ def _avatar_bytes(uid):
     _avatars[uid] = (time.time(), data)
     return data
 
+_card_cache = {}
+CARD_TTL = 600
+
 def _make_card(uid, name):
-    import mycard
-    wait = mycard.COOLDOWN - (time.time() - mycard._last.get(uid, 0))
-    if wait > 0:
-        return None, int(wait)
+    hit = _card_cache.get(uid)
+    if hit and time.time() - hit[0] < CARD_TTL:
+        return hit[1], 0
     st = _run(_fetchrow("SELECT * FROM cricket_stats WHERE user_id = $1", uid))
-    mycard._last[uid] = time.time()
-    try:
-        buf = mycard.build_card(name, dict(st) if st else {}, _avatar_bytes(uid), uid)
-    except Exception:
-        mycard._last.pop(uid, None)
-        raise
-    return buf.getvalue(), 0
+    import mycard
+    buf = mycard.build_card(name, dict(st) if st else {}, _avatar_bytes(uid), uid)
+    data = buf.getvalue()
+    _card_cache[uid] = (time.time(), data)
+    return data, 0
 
 def _send_photo(uid, data, caption):
     import httpx
@@ -438,6 +445,16 @@ def setup_miniapp(flask_app, token, database_url):
             a = {"id": u["id"], "name": u.get("first_name", "You"), "stats": {k: 0 for k in b["stats"]}}
         return _json({"me": a, "other": b})
 
+    @flask_app.route("/api/avatar")
+    @guard
+    def api_avatar(u):
+        data = _avatar_bytes(u["id"])
+        if not data:
+            return _json({"error": "no photo"}, 404)
+        r = Response(data, mimetype="image/jpeg")
+        r.headers["Cache-Control"] = "private, max-age=600"
+        return r
+
     @flask_app.route("/api/bets")
     @guard
     def api_bets(u):
@@ -472,6 +489,7 @@ def make_app_command():
             await update.message.reply_text("📱 Your CL Bot app — spin, claim, bank, stats, card and leaderboards.", reply_markup=kb)
         else:
             me = await context.bot.get_me()
-            kb = InlineKeyboardMarkup([[InlineKeyboardButton("📱 Open in private chat", url=f"https://t.me/{me.username}")]])
-            await update.message.reply_text("📱 Send /app to me in private chat to open the CL app.", reply_markup=kb)
+            link = os.environ.get("MINIAPP_LINK") or f"https://t.me/{me.username}?startapp=cl"
+            kb = InlineKeyboardMarkup([[InlineKeyboardButton("🏏 Open CL App", url=link)]])
+            await update.message.reply_text("📱 Your CL Bot app — spin, claim, bank, stats, card and leaderboards.", reply_markup=kb)
     return app_cmd

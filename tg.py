@@ -1055,6 +1055,11 @@ async def rmpfp(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await close_db(db)
     await update.message.reply_text('❌ Profile photo removed!')
 
+def _reset_in():
+    _n = datetime.now(IST)
+    _s = int((datetime(_n.year, _n.month, _n.day, tzinfo=IST) + timedelta(days=1) - _n).total_seconds())
+    return f"{_s // 3600}h {_s % 3600 // 60}m"
+
 # ============ CLAIM ==========
 async def claim(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
@@ -1071,12 +1076,12 @@ async def claim(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     last = await db.fetchval("SELECT last_claim FROM claim WHERE user_id = $1", user_id)
 
-    today = datetime.now().date()
+    today = datetime.now(IST).date()
     today_str = today.strftime("%m/%d/%y")
 
     if last:
         if last == today:
-            await update.message.reply_text("*⚠️ Already claimed today!*\n*Come back tomorrow.*", parse_mode="Markdown")
+            await update.message.reply_text(f"*⚠️ Already claimed today!*\n*Next claim in {_reset_in()} (resets 12:00 AM IST).*", parse_mode="Markdown")
             await close_db(db)
             return
 
@@ -1104,7 +1109,7 @@ async def claim(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"*📅 {today_str}*\n"
         f"*💳 New balance: {new_bal:,}*"
         f"{extra_note}\n\n"
-        f"*🔄 Next claim: tomorrow*",
+        f"*🔄 Next claim in {_reset_in()} (12:00 AM IST)*",
         disable_web_page_preview=True,
         parse_mode="Markdown",
         reply_markup=InlineKeyboardMarkup(keyboard) if keyboard else None
@@ -1222,7 +1227,7 @@ async def spin(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if last_date == now.date():
                 await update.message.reply_text(
                     "*⚠️ Already spin today!*\n"
-                    "*Come back tomorrow.*",
+                    f"*Next spin in {_reset_in()} (resets 12:00 AM IST).*",
                     parse_mode="Markdown"
                 )
                 await close_db(db)
@@ -1271,7 +1276,7 @@ async def spin(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"*✅ Claimed Daily Spin Rewards of {amount:,} Credits*\n"
         f"*at {today_str}*\n\n"
         f"*🪙 New balance: {new_bal:,} 🪙*\n"
-        f"*🎡 Next spin: tomorrow*",
+        f"*🎡 Next spin in {_reset_in()} (12:00 AM IST)*",
         parse_mode="Markdown"
     )
 
