@@ -13161,6 +13161,7 @@ async def main():
         # ============ STATS ==========
     app.add_handler(CommandHandler("stats", stats))
     app.add_handler(CommandHandler("mystats", mystats))
+    from miniapp import make_app_command; app.add_handler(CommandHandler("app", make_app_command()))
     app.add_handler(MessageHandler(filters.VIDEO | filters.ANIMATION, get_file_id_reply), group=9)
     from mycard import make_mycard
     app.add_handler(CommandHandler("mycard", make_mycard(get_db, close_db)))
@@ -13186,5 +13187,7 @@ async def main():
 
 # ============ RUN ==========
 if __name__ == "__main__":
+    from miniapp import setup_miniapp
+    setup_miniapp(flask_app, TOKEN, DATABASE_URL)
     threading.Thread(target=run_flask, daemon=True).start()
     asyncio.run(main())
