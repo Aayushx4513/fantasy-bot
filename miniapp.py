@@ -484,6 +484,11 @@ def setup_miniapp(flask_app, token, database_url):
         ludo.register(flask_app, guard, _self)
     except Exception as e:
         print(f"ludo init error: {e}")
+    try:
+        import uno, miniapp as _self2
+        uno.register(flask_app, guard, _self2)
+    except Exception as e:
+        print(f"uno init error: {e}")
 
 def make_app_command():
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo

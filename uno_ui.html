@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>CL UNO</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#070b1f;--line:#2a3a8a;--gold:#ffc83d;--gold2:#ff9d00;--txt:#f4f6ff;--mut:#8f9bd1;--ok:#43d17a;--bad:#ff5d6c}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,"Segoe UI",Roboto,sans-serif}
+body{min-height:100vh;background:radial-gradient(1200px 500px at 50% -10%,#1b2a7a 0%,transparent 60%),var(--bg);padding:14px 14px 40px;max-width:560px;margin:0 auto}
+h2{margin:0}button{font-family:inherit;cursor:pointer}
+.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.sub{color:var(--mut);font-size:13px}.mt{margin-top:12px}.row{display:flex;gap:10px}.row>*{flex:1}
+.btn{border:0;border-radius:14px;padding:13px 16px;font-weight:800;font-size:15px;color:#1a1200;background:linear-gradient(145deg,var(--gold),var(--gold2));width:100%}
+.btn.ghost{background:#0b1240;color:var(--txt);border:1px solid var(--line)}.btn[disabled]{opacity:.45}
+.chip{padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:#0b1240;color:var(--txt);font-weight:700;font-size:13px}
+.card{background:linear-gradient(160deg,#142066,#0c1342);border:1px solid var(--line);border-radius:18px;padding:16px}
+.li{display:flex;align-items:center;gap:10px;background:#0b1240;border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-top:8px}
+.ln{flex:1;min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.code{font-size:34px;font-weight:900;letter-spacing:.2em;color:var(--gold);text-align:center;margin:6px 0}
+input[type=text]{width:100%;padding:13px 14px;border-radius:12px;border:1px solid var(--line);background:#070b1f;color:var(--txt);font-size:16px;outline:none;text-transform:lowercase}
+.toast{position:fixed;left:16px;right:16px;bottom:24px;background:#101a55;border:1px solid var(--gold);border-radius:14px;padding:12px 14px;font-weight:700;z-index:40;text-align:center}
+.big{font-size:30px;font-weight:900;color:var(--gold);text-align:center;margin:8px 0}
+.log{color:var(--mut);font-size:12px;margin-top:10px;min-height:32px}
+.opps{display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none}.opps::-webkit-scrollbar{display:none}
+.opp{flex:none;min-width:84px;background:#0b1240;border:1px solid var(--line);border-radius:12px;padding:7px 10px;text-align:center}
+.opp.turn{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.opp b{display:block;font-size:12px;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opp span{font-size:12px;color:var(--mut)}.opp .u{color:var(--bad);font-weight:900}
+.table{display:flex;align-items:center;justify-content:center;gap:26px;margin:14px 0;padding:18px 0;border-radius:20px;background:radial-gradient(circle at 50% 50%,#173a2a,#0b2418);border:1px solid #1d4a34}
+.uc{width:64px;height:92px;border-radius:10px;border:3px solid #fff;display:grid;place-items:center;font-weight:900;font-size:28px;color:#fff;position:relative;flex:none;box-shadow:0 3px 8px #0007;user-select:none}
+.uc small{position:absolute;top:3px;left:6px;font-size:11px}.uc i{position:absolute;bottom:3px;right:6px;font-size:11px;font-style:normal;transform:rotate(180deg)}
+.cR{background:#e53935}.cY{background:#fdd835;color:#222}.cG{background:#43a047}.cB{background:#1e88e5}
+.cW{background:conic-gradient(#e53935 0 25%,#fdd835 0 50%,#43a047 0 75%,#1e88e5 0)}.cW span{background:#111;border-radius:50%;width:38px;height:38px;display:grid;place-items:center;font-size:20px}
+.uc.big2{width:82px;height:118px;font-size:38px}
+.pile{background:linear-gradient(145deg,#222,#000);border-color:#c33;font-size:15px}
+.pile.can{animation:pu 1s infinite alternate;cursor:pointer}
+@keyframes pu{from{box-shadow:0 0 0 0 #ffc83d}to{box-shadow:0 0 0 6px #ffc83d66}}
+.ring{padding:5px;border-radius:16px;display:inline-block}
+.hand{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:10px}
+.hand .uc{width:56px;height:82px;font-size:24px;opacity:.45;cursor:default}
+.hand .uc.ok{opacity:1;cursor:pointer;transform:translateY(-8px);border-color:var(--gold);box-shadow:0 0 0 2px var(--gold),0 6px 12px #0009}
+.stat{text-align:center;font-weight:800;font-size:16px}
+.sheet{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;z-index:20}
+.sheet>div{width:100%;background:#0d1640;border-top:1px solid var(--line);border-radius:22px 22px 0 0;padding:18px 16px calc(20px + env(safe-area-inset-bottom))}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.cols button{height:64px;border-radius:14px;border:3px solid #fff;font-weight:900;font-size:16px;color:#fff}
+</style></head><body>
+<div class="top"><h2>🃏 UNO</h2><button class="chip" id="bApp">← App</button></div>
+<div id="main"><div class="sub">Loading…</div></div>
+<div id="layer"></div>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg){ try{ tg.ready(); tg.expand(); tg.setHeaderColor("#070b1f"); tg.setBackgroundColor("#070b1f"); }catch(e){} }
+const $ = s => document.querySelector(s), main = $("#main"), layer = $("#layer");
+const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => Number(n||0).toLocaleString("en-IN");
+const hdr = () => ({"X-Init-Data": (tg && tg.initData) || ""});
+async function api(path, body){
+  const o = {headers: hdr()};
+  if (body !== undefined){ o.method="POST"; o.headers["Content-Type"]="application/json"; o.body=JSON.stringify(body); }
+  const r = await fetch(path, o); let d = {}; try{ d = await r.json(); }catch(e){}
+  if (!r.ok){ const e = new Error(d.error || ("Error "+r.status)); e.game = d.game; throw e; }
+  return d;
+}
+function toast(t){ const d=document.createElement("div"); d.className="toast"; d.textContent=t; document.body.appendChild(d); setTimeout(()=>d.remove(),2400); }
+function haptic(t){ try{ tg.HapticFeedback.notificationOccurred(t); }catch(e){} }
+
+const CN={R:"Red",Y:"Yellow",G:"Green",B:"Blue"}, CH={R:"#e53935",Y:"#fdd835",G:"#43a047",B:"#1e88e5"};
+const SYM={S:"⊘",X:"⇄",D:"+2",W:"★",F:"+4"};
+function cardHtml(c, extra){
+  const v=c[1], s=SYM[v]||v, inner = c[0]==="W" ? "<span>"+s+"</span>" : s;
+  const corner = c[0]==="W" ? "" : '<small>'+s+'</small><i>'+s+'</i>';
+  return '<div class="uc c'+c[0]+' '+(extra||"")+'">'+corner+inner+'</div>';
+}
+let G=null, GID=new URLSearchParams(location.search).get("g")||"", OFF=0, BUSY=false, PENDING=null;
+function put(sel,html){ const el=$(sel); if(el && el.__h!==html){ el.__h=html; el.innerHTML=html; } }
+function me(){ return G && G.players.find(p=>p.uid===G.you); }
+function pl(uid){ return G.players.find(p=>p.uid===uid); }
+
+function viewHome(){
+  return '<div class="card"><h2 style="font-size:19px">Play UNO with friends</h2><div class="sub mt">2–10 players · winner gets '+fmt(2000)+' credits (3 rewarded wins per day). Start a game from a group with /uno, or create a lobby here.</div>'
+   +'<div class="mt"><button class="btn" id="bCreate">➕ Create lobby</button></div>'
+   +'<div class="sub mt">Have a game code?</div><div class="row mt"><input type="text" id="code" placeholder="e.g. k7x2m" maxlength="8"><button class="btn ghost" id="bCode" style="flex:none;width:90px">Join</button></div></div>';
+}
+function viewLobby(){
+  const m=me(), host=G.host===G.you, full=G.players.length>=G.max;
+  return '<div class="card"><div class="sub" style="text-align:center">Game code</div><div class="code">'+esc(G.id.toUpperCase())+'</div><div class="sub" style="text-align:center">Players '+G.players.length+'/'+G.max+' · 2 to '+G.max+' can play</div>'
+   + G.players.map(p=>'<div class="li"><div class="ln">'+esc(p.name)+(p.uid===G.you?" (you)":"")+'</div><div class="sub">'+(p.uid===G.host?"👑 host":"")+'</div></div>').join("")
+   + '<div class="mt">'+(!m ? '<button class="btn" id="bJoin"'+(full?' disabled':'')+'>'+(full?'Lobby full':'Join this game')+'</button>'
+        : (host ? '<button class="btn" id="bStart"'+(G.players.length<2?' disabled':'')+'>'+(G.players.length<2?'Waiting for players…':'▶ Start game')+'</button>' : '<div class="sub" style="text-align:center">Waiting for the host to start…</div>'))+'</div>'
+   + (m ? '<div class="mt"><button class="btn ghost" id="bLeave">Leave lobby</button></div>' : '')+'</div>';
+}
+function viewGame(){
+  return '<div class="opps" id="opps"></div><div class="table" id="table"></div><div class="stat" id="status"></div><div class="sub" style="text-align:center" id="timer"></div>'
+   +'<div id="act" class="mt"></div><div class="hand" id="hand"></div><div class="log" id="log"></div><div class="mt" id="foot"></div>';
+}
+function updGame(){
+  const done=G.status==="done", mine=G.you===G.turn, ph=G.phase, t=pl(G.turn);
+  put("#opps", G.players.map(p=>'<div class="opp'+(p.uid===G.turn&&!done?' turn':'')+'"><b>'+esc(p.name)+(p.uid===G.you?' (you)':'')+'</b><span>🃏 '+p.count+'</span>'+(p.count===1?' <span class="u">UNO!</span>':'')+'</div>').join(""));
+  const canDraw = mine && ph==="play";
+  put("#table", '<div class="uc pile'+(canDraw?' can':'')+'" id="bDraw">DRAW<small style="top:auto;bottom:3px;left:6px">'+G.pile+'</small></div>'
+    +'<div style="text-align:center"><div class="ring" style="background:'+CH[G.color]+'">'+cardHtml(G.top,"big2")+'</div><div class="sub" style="margin-top:6px">Colour: '+CN[G.color]+' · '+(G.dir===1?'↻':'↺')+'</div></div>');
+  let st="", act="";
+  if(done){ const w=pl(G.winner); st='🏆 '+esc(w?w.name:"Winner")+' won!'; }
+  else if(mine && ph==="drawn"){ st="Play the drawn card or pass"; act='<button class="btn ghost" id="bPass">Pass</button>'; }
+  else if(mine){ st="Your turn — play a card or draw"; }
+  else if(t){ st="Waiting for "+esc(t.name)+"…"; }
+  put("#status", st);
+  if(done){
+    const rw=G.reward, w=pl(G.winner); let t2="";
+    if(G.walkover) t2='<div class="sub" style="text-align:center">Won by walkover — no credits for walkovers.</div>';
+    else if(!G.reward_possible) t2='<div class="sub" style="text-align:center">No credits for this game (needs 2+ players at the start).</div>';
+    else if(!rw) t2='<div class="sub" style="text-align:center">Paying reward…</div>';
+    else if(rw.paid) t2='<div class="big">+'+fmt(rw.amount)+' credits</div><div class="sub" style="text-align:center">'+esc(w?w.name:"")+' · '+rw.left+' rewarded win(s) left today</div>';
+    else t2='<div class="sub" style="text-align:center">'+esc(rw.reason||"No reward")+'</div>';
+    act='<div class="card">'+t2+'<div class="row mt"><button class="btn ghost" id="bApp2">← App</button><button class="btn" id="bNew">New game</button></div></div>';
+  }
+  put("#act", act);
+  const order=G.hand.map((h,i)=>({h:h,i:i})).sort((a,b)=>(a.h.c[0]+a.h.c[1]).localeCompare(b.h.c[0]+b.h.c[1]));
+  put("#hand", order.map(o=>'<div data-i="'+o.i+'" data-w="'+(o.h.c[0]==="W"?1:0)+'">'+cardHtml(o.h.c,o.h.ok?"ok":"")+'</div>').join(""));
+  put("#log", G.log.map(esc).join("<br>"));
+  put("#foot", (!done&&G.you)?'<button class="chip" id="bQuit">Leave game</button>':"");
+}
+function render(){
+  const key=!G?"home":(G.status==="lobby"?"lobby:"+G.id+":"+G.players.map(p=>p.uid).join(",")+":"+G.host+":"+G.you:"game:"+G.id);
+  if(main.dataset.m!==key){ main.dataset.m=key; layer.innerHTML="";
+    if(!G) main.innerHTML=viewHome(); else if(G.status==="lobby") main.innerHTML=viewLobby(); else main.innerHTML=viewGame(); }
+  if(G && G.status!=="lobby") updGame();
+}
+async function act(path, body){
+  if(BUSY) return; BUSY=true;
+  try{ const d=await api(path, body); G=d.game; if(G){ GID=G.id; OFF=G.now-Date.now()/1000; } render(); }
+  catch(e){ haptic("error"); toast(e.message); if(e.game!==undefined){ G=e.game; render(); } }
+  BUSY=false;
+}
+async function poll(){
+  try{ if(!BUSY){ const d=await api("/api/uno/state"+(GID?"?g="+encodeURIComponent(GID):"")); G=d.game; if(!G) GID=""; if(G) OFF=G.now-Date.now()/1000; render(); } }
+  catch(e){ if(/auth|Error 401/.test(e.message)){ main.innerHTML='<div class="sub" style="text-align:center;padding:50px">Please open UNO from the CL Bot in Telegram.</div>'; return; } }
+  setTimeout(poll, document.hidden?4000:1200);
+}
+setInterval(()=>{ const el=$("#timer"); if(!el) return; if(!G||!G.deadline||G.status!=="playing"){ el.textContent=""; return; }
+  el.textContent="⏱ "+Math.max(0,Math.ceil(G.deadline-(Date.now()/1000+OFF)))+"s left"; },250);
+function colorSheet(i){
+  PENDING=i;
+  layer.innerHTML='<div class="sheet" id="shClose"><div><b>Choose a colour</b><div class="cols">'+["R","Y","G","B"].map(c=>'<button data-pick="'+c+'" style="background:'+CH[c]+(c==="Y"?';color:#222':'')+'">'+CN[c]+'</button>').join("")+'</div></div></div>';
+}
+document.addEventListener("click", e=>{
+  const t=e.target; let x;
+  if((x=t.closest("[data-pick]"))){ const i=PENDING; layer.innerHTML=""; PENDING=null; return act("/api/uno/play",{g:G.id,i:i,c:x.dataset.pick}); }
+  if(t.id==="shClose"){ layer.innerHTML=""; PENDING=null; return; }
+  if(t.closest("#bApp")||t.closest("#bApp2")){ location.href="/app"+location.hash; return; }
+  if(t.closest("#bCreate")) return act("/api/uno/create",{});
+  if(t.closest("#bCode")){ const v=($("#code").value||"").trim().toLowerCase(); if(v){ GID=v; return act("/api/uno/state?g="+encodeURIComponent(v)); } return; }
+  if(t.closest("#bJoin")) return act("/api/uno/join",{g:G.id});
+  if(t.closest("#bLeave")) return act("/api/uno/leave",{g:G.id});
+  if(t.closest("#bStart")) return act("/api/uno/start",{g:G.id});
+  if(t.closest("#bNew")){ G=null; GID=""; return act("/api/uno/create",{}); }
+  if(t.closest("#bPass")) return act("/api/uno/pass",{g:G.id});
+  if(t.closest("#bDraw")){ if(G&&G.you===G.turn&&G.phase==="play") return act("/api/uno/draw",{g:G.id}); return; }
+  if(t.closest("#bQuit")){ if(confirm("Leave this game? Your cards will be removed.")) act("/api/uno/leave",{g:G.id}); return; }
+  if((x=t.closest("#hand [data-i]"))){ const i=+x.dataset.i, h=G.hand[i]; if(!h||!h.ok) return; if(x.dataset.w==="1") return colorSheet(i); return act("/api/uno/play",{g:G.id,i:i,c:""}); }
+});
+poll();
+</script></body></html>

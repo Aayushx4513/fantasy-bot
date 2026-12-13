@@ -13176,6 +13176,7 @@ async def main():
     app.add_handler(CommandHandler("mystats", mystats))
     from miniapp import make_app_command; app.add_handler(CommandHandler("app", make_app_command()))
     from ludo import make_ludo_command; app.add_handler(CommandHandler("ludo", make_ludo_command()))
+    from uno import make_uno_command; app.add_handler(CommandHandler("uno", make_uno_command()))
     app.add_handler(MessageHandler(filters.VIDEO | filters.ANIMATION, get_file_id_reply), group=9)
     from mycard import make_mycard
     app.add_handler(CommandHandler("mycard", make_mycard(get_db, close_db)))

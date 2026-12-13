@@ -141,7 +141,8 @@ function viewPlay(){
   + (sp.ok ? '<button class="btn" id="bSpin">Spin the wheel</button>' : '<button class="btn ghost" disabled>Next spin in <span data-ts="'+sp.next+'">'+cd(sp.next)+'</span></button>')+'</div>'
   + '<div class="card mt"><h3>🏦 Bank interest</h3><div class="sub">Rate '+(it.rate*100)+'% · bank '+fmt(m.bank)+'</div>'
   + '<div class="mt">'+(it.ready ? '<button class="btn" id="bInt">Claim +'+fmt(it.est)+'</button>' : (m.bank<=0 ? '<button class="btn ghost" disabled>Deposit in Wallet first</button>' : '<button class="btn ghost" disabled>Ready in <span data-ts="'+it.next+'">'+cd(it.next)+'</span></button>'))+'</div></div>'
-  + '<div class="card mt"><h3>🎲 Ludo</h3><div class="sub">2–4 players · winner gets 2,000 credits (3 rewarded wins/day). Start with /ludo in a group.</div><div class="mt"><button class="btn" data-ludo="1">Open Ludo</button></div></div>';
+  + '<div class="card mt"><h3>🎲 Ludo</h3><div class="sub">2–4 players · winner gets 2,000 credits (3 rewarded wins/day). Start with /ludo in a group.</div><div class="mt"><button class="btn" data-ludo="1">Open Ludo</button></div></div>'
+  + '<div class="card mt"><h3>🃏 UNO</h3><div class="sub">2–10 players · winner gets 2,000 credits (3 rewarded wins/day). Start with /uno in a group.</div><div class="mt"><button class="btn" data-uno="1">Open UNO</button></div></div>';
 }
 function reward(title, amount, sub){
   layer.innerHTML = '<div class="sheet" id="shClose"><div><h3 style="text-align:center">'+title+'</h3><div class="rewardbig">+'+fmt(amount)+'</div><div class="sub" style="text-align:center">'+sub+'</div><div class="mt"><button class="btn" id="shOk">Awesome</button></div></div></div>';
@@ -297,6 +298,7 @@ document.addEventListener("click", e=>{
   if ((x=t.closest("nav button")) && ME){ haptic(); go(x.dataset.t); return; }
   if ((x=t.closest("[data-go]"))){ go(x.dataset.go); return; }
   if (t.closest("[data-ludo]")){ location.href="/ludo"+location.hash; return; }
+  if (t.closest("[data-uno]")){ location.href="/uno"+location.hash; return; }
   if (t.closest("#bClaim")) return doClaim();
   if (t.closest("#bSpin")) return doSpin();
   if (t.closest("#bInt")) return doInterest();
@@ -315,6 +317,7 @@ document.addEventListener("click", e=>{
 document.addEventListener("input", e=>{ if (e.target.id==="cq"){ clearTimeout(cqT); const v=e.target.value; cqT=setTimeout(()=>doSearch(v),300); } });
 (async()=>{
   try{ const sp=(tg&&tg.initDataUnsafe&&tg.initDataUnsafe.start_param)||""; if(sp.indexOf("ludo")===0){ location.replace("/ludo"+(sp.length>5?"?g="+encodeURIComponent(sp.slice(5)):"")+location.hash); return; } }catch(e){}
+  try{ const sp2=(tg&&tg.initDataUnsafe&&tg.initDataUnsafe.start_param)||""; if(sp2.indexOf("uno")===0){ location.replace("/uno"+(sp2.length>4?"?g="+encodeURIComponent(sp2.slice(4)):"")+location.hash); return; } }catch(e){}
   if (!tg || !tg.initData){ message("📱 Please open this app from the CL Bot in Telegram."); return; }
   try{
     await loadMe();

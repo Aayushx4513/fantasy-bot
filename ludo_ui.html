@@ -109,6 +109,7 @@ function drawTokens(){
   });
   [...layer.children].forEach(e=>{ if(!keep[e.id]) e.remove(); });
 }
+function put(sel,html){ const el=$(sel); if(el && el.__h!==html){ el.__h=html; el.innerHTML=html; } }
 function me(){ return G && G.players.find(p=>p.uid===G.you); }
 function pl(uid){ return G.players.find(p=>p.uid===uid); }
 
@@ -141,7 +142,7 @@ function updGame(){
   else if(mine && ph==="roll"){ st="Your turn — roll the dice!"; act='<button class="btn" id="bRoll">🎲 Roll dice</button>'; }
   else if(mine && ph==="move"){ st="Tap a glowing token to move"; }
   else if(p){ st="Waiting for "+esc(p.name)+"…"; }
-  $("#status").innerHTML=st; $("#status").style.color=done?"var(--gold)":col;
+  put("#status",st); $("#status").style.color=done?"var(--gold)":col;
   if(done){
     const rw=G.reward, w=pl(G.winner), youWon=G.you===G.winner;
     let t2="";
@@ -151,13 +152,13 @@ function updGame(){
     else t2='<div class="sub" style="text-align:center">'+esc(rw.reason||"No reward")+'</div>';
     act='<div class="card">'+t2+'<div class="row mt"><button class="btn ghost" id="bApp2">← App</button><button class="btn" id="bNew">New game</button></div></div>';
   }
-  $("#act").innerHTML=act;
-  $("#players").innerHTML=G.players.map(q=>'<div class="li'+(q.uid===t&&!done?' turn':'')+'"><span class="dot" style="background:'+COLS[q.color]+'"></span><div class="ln">'+esc(q.name)+(q.uid===G.you?" (you)":"")+'</div><div class="sub">🏠 '+q.home+'/4'+(q.missed?' · ⏱'+q.missed:'')+'</div></div>').join("");
-  $("#log").innerHTML=G.log.map(esc).join("<br>");
+  put("#act",act);
+  put("#players",G.players.map(q=>'<div class="li'+(q.uid===t&&!done?' turn':'')+'"><span class="dot" style="background:'+COLS[q.color]+'"></span><div class="ln">'+esc(q.name)+(q.uid===G.you?" (you)":"")+'</div><div class="sub">🏠 '+q.home+'/4'+(q.missed?' · ⏱'+q.missed:'')+'</div></div>').join(""));
+  put("#log",G.log.map(esc).join("<br>"));
   const lr=G.last_roll, dice=$("#dice");
   if(lr){ dice.textContent=FACES[lr.dice-1]; const q=pl(lr.uid); dice.style.borderColor=q?COLS[q.color]:"#fff";
     if(lr.seq!==LASTSEQ){ if(LASTSEQ) { dice.classList.remove("shake"); void dice.offsetWidth; dice.classList.add("shake"); haptic("success"); } LASTSEQ=lr.seq; } }
-  $("#foot").innerHTML = (!done && G.you) ? '<button class="chip" id="bQuit">Leave game</button>' : "";
+  put("#foot", (!done && G.you) ? '<button class="chip" id="bQuit">Leave game</button>' : "");
   drawTokens();
 }
 function render(){
