@@ -311,4 +311,4 @@ async def cb(update, ctx):
 def register(app):
     from telegram.ext import CommandHandler, CallbackQueryHandler
     for c in CMDS: app.add_handler(CommandHandler(c, cmd))
-    app.add_handler(CallbackQueryHandler(cb, pattern=r"^pvp:"), group=-1)
+    app.add_handler(CallbackQueryHandler(cb, pattern=r"^pvp:"))
