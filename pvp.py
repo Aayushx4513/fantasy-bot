@@ -261,7 +261,7 @@ async def cmd(update, ctx):
     txt, kb = render(g); msg = await m.reply_html(txt, reply_markup=kb, disable_web_page_preview=True)
     g["msg"] = msg.message_id; arm(g, ctx.bot)
 
-async def cb(update, ctx):
+async def _cb(update, ctx):
     from telegram.ext import ApplicationHandlerStop
     q = update.callback_query; u = q.from_user
     try:
@@ -294,6 +294,19 @@ async def cb(update, ctx):
     await q.answer(err or "", show_alert=bool(err))
     if not err: await refresh(g, ctx.bot)
     raise ApplicationHandlerStop
+
+async def cb(update, ctx):
+    from telegram.ext import ApplicationHandlerStop
+    import traceback
+    q = update.callback_query
+    print("pvp cb fired:", q.data if q else None, "by", q.from_user.id if q else None, flush=True)
+    try: await _cb(update, ctx)
+    except ApplicationHandlerStop: raise
+    except Exception as e:
+        traceback.print_exc()
+        try: await q.answer("PvP error: " + type(e).__name__ + ": " + str(e)[:150], show_alert=True)
+        except Exception: pass
+        raise ApplicationHandlerStop
 
 def register(app):
     from telegram.ext import CommandHandler, CallbackQueryHandler
