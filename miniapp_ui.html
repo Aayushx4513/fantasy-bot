@@ -318,6 +318,7 @@ document.addEventListener("input", e=>{ if (e.target.id==="cq"){ clearTimeout(cq
 (async()=>{
   try{ const sp=(tg&&tg.initDataUnsafe&&tg.initDataUnsafe.start_param)||""; if(sp.indexOf("ludo")===0){ location.replace("/ludo"+(sp.length>5?"?g="+encodeURIComponent(sp.slice(5)):"")+location.hash); return; } }catch(e){}
   try{ const sp2=(tg&&tg.initDataUnsafe&&tg.initDataUnsafe.start_param)||""; if(sp2.indexOf("uno")===0){ location.replace("/uno"+(sp2.length>4?"?g="+encodeURIComponent(sp2.slice(4)):"")+location.hash); return; } }catch(e){}
+  try{ const sp3=(tg&&tg.initDataUnsafe&&tg.initDataUnsafe.start_param)||""; if(sp3.indexOf("pvp")===0){ location.replace("/pvp"+(sp3.length>4?"?c="+encodeURIComponent(sp3.slice(4)):"")+location.hash); return; } }catch(e){}
   if (!tg || !tg.initData){ message("📱 Please open this app from the CL Bot in Telegram."); return; }
   try{
     await loadMe();

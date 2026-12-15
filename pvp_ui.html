@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>CL PvP Draft</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#070b1f;--line:#2a3a8a;--gold:#ffc83d;--gold2:#ff9d00;--txt:#f4f6ff;--mut:#8f9bd1;--ok:#43d17a;--bad:#ff5d6c;--a:#4aa3ff;--b:#ff6b7a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,"Segoe UI",Roboto,sans-serif}
+body{min-height:100vh;background:radial-gradient(1200px 500px at 50% -10%,#1b2a7a 0%,transparent 60%),var(--bg);padding:14px 14px 40px;max-width:560px;margin:0 auto}
+h2{margin:0}button{font-family:inherit;cursor:pointer}
+.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.sub{color:var(--mut);font-size:13px}.mt{margin-top:12px}.row{display:flex;gap:10px}.row>*{flex:1}
+.btn{border:0;border-radius:14px;padding:14px 16px;font-weight:800;font-size:16px;color:#1a1200;background:linear-gradient(145deg,var(--gold),var(--gold2));width:100%}
+.btn.ghost{background:#0b1240;color:var(--txt);border:1px solid var(--line)}.btn.red{background:#2a1020;color:#ffb3bc;border:1px solid #6b2a3a}.btn[disabled]{opacity:.4}
+.chip{padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:#0b1240;color:var(--txt);font-weight:700;font-size:13px}
+.card{background:linear-gradient(160deg,#142066,#0c1342);border:1px solid var(--line);border-radius:18px;padding:16px;margin-top:12px}
+.banner{border-radius:14px;padding:11px 14px;font-weight:800;text-align:center;border:1px solid var(--line);background:#0b1240}
+.banner.me{border-color:var(--gold);color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.banner small{display:block;font-weight:600;color:var(--mut);margin-top:2px}
+.duel{display:flex;gap:10px;margin-top:10px}.duel>div{flex:1;min-width:0;background:#0b1240;border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.duel .on{border-color:var(--gold)}.duel .nm{font-weight:800;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.duel .bd{font-size:24px;font-weight:900;margin:2px 0}.duel .ct{font-size:12px;color:var(--mut)}
+.pa{color:var(--a)}.pb{color:var(--b)}
+.pc{text-align:center}.pc .ic{font-size:34px}.pc .nm{font-size:24px;font-weight:900;margin:2px 0}
+.pc .rl{color:var(--mut);font-size:13px;font-weight:700}
+.rt{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;font-weight:700;color:var(--mut)}
+.rt span:first-child{width:38px;text-align:left}.rt i{flex:1;height:8px;border-radius:5px;background:#0a1038;overflow:hidden;display:block}
+.rt i b{display:block;height:100%;background:linear-gradient(90deg,var(--gold2),var(--gold))}.rt em{width:26px;font-style:normal;color:var(--txt);text-align:right}
+.price{font-size:36px;font-weight:900;color:var(--gold);text-align:center;margin:10px 0 2px}
+.cd{text-align:center;font-weight:800;font-size:14px;color:var(--mut)}.cd.low{color:var(--bad)}
+.tabs{display:flex;gap:8px;margin-top:14px}.tabs .chip.on{border-color:var(--gold);color:var(--gold)}
+.li{display:flex;align-items:center;gap:10px;background:#0b1240;border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin-top:6px;font-size:14px}
+.li .n{flex:1;min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.li .pr{font-weight:800;color:var(--gold)}
+.li.empty{opacity:.35;border-style:dashed}.ow{font-size:10px;color:var(--bad);font-weight:800}
+.need{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.need span{font-size:12px;font-weight:800;border-radius:999px;padding:4px 10px;border:1px solid var(--line);color:var(--mut)}.need span.ok{border-color:var(--ok);color:var(--ok)}
+.log{color:var(--mut);font-size:12px;margin-top:14px;line-height:1.6}
+.toast{position:fixed;left:16px;right:16px;bottom:24px;background:#101a55;border:1px solid var(--gold);border-radius:14px;padding:12px 14px;font-weight:700;z-index:30;text-align:center}
+.big{font-size:26px;font-weight:900;color:var(--gold);text-align:center;margin:6px 0}
+.sc{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #1d2a70;font-weight:700}
+.pbar{display:flex;height:10px;border-radius:6px;overflow:hidden;margin-top:6px}.pbar i{display:block}
+</style></head><body>
+<div class="top"><h2 id="ttl">🏏 PvP Draft</h2><button class="chip" id="bApp">← App</button></div>
+<div id="stat"></div><div id="duel"></div><div id="stage"></div><div id="teams"></div><div id="log" class="log"></div>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg){ try{ tg.ready(); tg.expand(); tg.setHeaderColor("#070b1f"); tg.setBackgroundColor("#070b1f"); }catch(e){} }
+const $ = s => document.querySelector(s);
+const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const put = (sel, h) => { const el=$(sel); if (el._h !== h){ el._h = h; el.innerHTML = h; } };
+const hdr = () => ({"X-Init-Data": (tg && tg.initData) || ""});
+async function api(path, body){
+  const o = {headers: hdr()};
+  if (body !== undefined){ o.method="POST"; o.headers["Content-Type"]="application/json"; o.body=JSON.stringify(body); }
+  const r = await fetch(path, o); let d = {}; try{ d = await r.json(); }catch(e){}
+  if (!r.ok){ const e = new Error(d.error || ("Error "+r.status)); e.game = d.game; throw e; }
+  return d;
+}
+function toast(t){ const d=document.createElement("div"); d.className="toast"; d.textContent=t; document.body.appendChild(d); setTimeout(()=>d.remove(),2400); }
+function haptic(t){ try{ tg.HapticFeedback.notificationOccurred(t); }catch(e){} }
+const IC = {BAT:"🏏",BOWL:"🎯",AR:"⚡",WK:"🧤"}, RN = {BAT:"Batter",BOWL:"Bowler",AR:"All-rounder",WK:"Wicket-keeper"};
+const qs = new URLSearchParams(location.search); const CHAT = qs.get("c") || "";
+let G = null, off = 0, busy = false, tab = null, tabSet = false, lastErr = "";
+$("#bApp").onclick = () => { location.href = "/app" + location.hash; };
+
+function setG(g){ G = g; if (g && g.now) off = g.now - Date.now()/1000; }
+async function poll(){
+  try{ const d = await api("/api/pvp/state" + (CHAT ? "?c=" + encodeURIComponent(CHAT) : "")); setG(d.game); lastErr = ""; }
+  catch(e){ lastErr = e.message; }
+  draw();
+}
+async function act(a){
+  if (busy) return; busy = true; draw();
+  try{ const d = await api("/api/pvp/act", {c: G.chat, act: a}); setG(d.game); haptic("success"); }
+  catch(e){ if (e.game) setG(e.game); toast(e.message); haptic("error"); }
+  busy = false; draw();
+}
+function needs(p){
+  let wk=0,bw=0,bt=0; p.team.forEach(x=>{ if(x.r==="WK"){wk++;bt++;} else if(x.r==="BOWL"||x.r==="AR") bw++; else bt++; });
+  const c = (ok,t) => '<span class="'+(ok?"ok":"")+'">'+t+'</span>';
+  return '<div class="need">'+c(wk>=1,"🧤 "+Math.min(wk,1)+"/1")+c(bw>=4,"🎯 "+Math.min(bw,4)+"/4")+c(bt>=3,"🏏 "+Math.min(bt,3)+"/3")+'</div>';
+}
+function teamHtml(i){
+  const p = G.players[i]; if (!p) return '<div class="sub mt">Waiting for opponent…</div>';
+  let h = '<div class="sub mt"><b class="'+(i===0?"pa":"pb")+'">'+esc(p.name)+'</b> · '+p.n+'/'+G.slots+' · '+p.budget+' Cr left</div>';
+  if (G.phase !== "done") h += needs(p);
+  p.team.forEach(x => { h += '<div class="li"><span>'+IC[x.r]+'</span><span class="n">'+esc(x.n)+(x.os?' <span class="ow">OS</span>':'')+'</span><span class="pr">'+x.paid+' Cr</span></div>'; });
+  for (let k = p.n; k < G.slots; k++) h += '<div class="li empty"><span>·</span><span class="n">empty slot</span></div>';
+  return h;
+}
+function draw(){
+  if (!G){
+    put("#stat", '<div class="banner">'+(lastErr ? esc(lastErr) : "No active PvP game")+'<small>Start one in a group: /pvp_t20i /pvp_ipl /pvp_odi /pvp_test</small></div>');
+    put("#duel",""); put("#stage",""); put("#teams",""); put("#log",""); return;
+  }
+  $("#ttl").textContent = "🏏 PvP Draft · " + G.fmt;
+  const P = G.players, me = G.me, ph = G.phase;
+  if (!tabSet){ tab = me === 1 ? 1 : 0; tabSet = true; }
+  // status
+  let st = "", cls = "banner";
+  if (ph === "invite"){ st = "Waiting for the opponent to accept in the group chat…"; }
+  else if (ph === "sim"){ st = "⚙️ Simulating the match…"; }
+  else if (ph === "done"){ st = G.result && G.result.abort ? "Game ended" : "Match finished"; }
+  else {
+    const actor = P[G.actor];
+    if (me === G.actor){ cls += " me"; st = ph === "nom" ? "🔥 Your turn — bid or skip" : "🔥 Raise the bid or pass"; }
+    else st = (me < 0 ? "Watching: " : "Waiting for ") + esc(actor.name) + "…";
+  }
+  const rem = G.deadline ? Math.max(0, Math.ceil(G.deadline - (Date.now()/1000 + off))) : null;
+  put("#stat", '<div class="'+cls+'">'+st+(rem!=null && (ph==="nom"||ph==="cnt") ? '<small class="'+(rem<=8?"cd low":"cd")+'">⏱ '+rem+'s</small>' : (me<0 && ph!=="done" ? '<small>Spectator view</small>' : ''))+'</div>');
+  // duel
+  let dh = "";
+  P.forEach((p,i)=>{ if (!p){ dh += '<div><div class="nm">—</div><div class="bd">'+G.budget+'</div><div class="ct">open seat</div></div>'; return; }
+    dh += '<div class="'+(G.actor===i?"on":"")+'"><div class="nm '+(i===0?"pa":"pb")+'">'+(i===me?"You · ":"")+esc(p.name)+'</div><div class="bd">'+p.budget+' <span style="font-size:13px;color:var(--mut)">Cr</span></div><div class="ct">'+p.n+'/'+G.slots+' · skips '+p.skips+'</div></div>'; });
+  put("#duel", '<div class="duel">'+dh+'</div>');
+  // stage
+  let sg = "";
+  if ((ph === "nom" || ph === "cnt") && G.card){
+    const c = G.card, a = G.actions || {};
+    sg = '<div class="card pc"><div class="ic">'+IC[c.r]+'</div><div class="nm">'+esc(c.n)+(c.os?' <span class="ow">OVERSEAS</span>':'')+'</div><div class="rl">'+RN[c.r]+' · '+esc(c.c)+'</div>'
+      + '<div class="rt"><span>Bat</span><i><b style="width:'+c.bat+'%"></b></i><em>'+c.bat+'</em></div><div class="rt"><span>Bowl</span><i><b style="width:'+c.bowl+'%"></b></i><em>'+c.bowl+'</em></div>'
+      + '<div class="price">'+(ph==="cnt"?G.price:c.p)+' Cr</div><div class="sub">'+(ph==="cnt" ? 'Current bid by <b>'+esc(P[G.holder].name)+'</b>' : 'Base price')+'</div></div>';
+    if (me === G.actor){
+      const d = busy ? " disabled" : "";
+      if (ph === "nom") sg += '<div class="row mt"><button class="btn" data-a="bid"'+d+'>✅ Bid '+a.bid+' Cr</button>'+(a.skip>0?'<button class="btn ghost" data-a="skip"'+d+'>⏭ Skip ('+a.skip+' left)</button>':'<button class="btn ghost" disabled>No skips left</button>')+'</div>';
+      else { sg += '<div class="row mt">'; (a.raise_||[]).forEach(i=>{ sg += '<button class="btn" data-a="r'+i+'"'+d+'>+'+i+'</button>'; }); sg += '<button class="btn red" data-a="pass"'+d+'>🚫 Pass</button></div>'; }
+    }
+  } else if (ph === "invite"){
+    sg = '<div class="card sub">Opponent must tap <b>Accept / Join</b> on the group message. You can come back here once the draft starts.</div>';
+  } else if (ph === "done" && G.result){
+    const R = G.result;
+    if (R.abort) sg = '<div class="card"><div class="big">❌</div><div class="sub" style="text-align:center">'+esc(R.abort)+'</div></div>';
+    else {
+      const w = R.winner; let h = '<div class="card"><div class="big">'+(w==null ? (R.how==="draw"?"🤝 Match drawn":"🤝 Match tied") : '🏆 '+esc(P[w].name)+' won')+'</div>';
+      if (w != null) h += '<div class="sub" style="text-align:center">by '+esc(R.how)+'</div>';
+      R.inns.forEach(i => { h += '<div class="sc"><span class="'+(i.team===0?"pa":"pb")+'">'+esc(P[i.team].name)+'</span><span>'+i.runs+(i.all_out?'':'/'+i.wkts)+' <span class="sub">('+i.ov+' ov)</span></span></div>'; });
+      h += '<div class="sub mt">Pre-match win chance</div><div class="pbar"><i style="width:'+R.prob[0]+'%;background:var(--a)"></i><i style="width:'+R.prob[1]+'%;background:var(--b)"></i></div><div class="row sub" style="justify-content:space-between"><span>'+R.prob[0]+'%</span><span style="text-align:right">'+R.prob[1]+'%</span></div>';
+      (R.stars||[]).forEach(s => { h += '<div class="sub mt">'+esc(s)+'</div>'; });
+      sg = h + '<div class="mt"><button class="btn ghost" id="bClose">Close</button></div></div>';
+    }
+  }
+  put("#stage", sg);
+  // teams
+  const tb = P.map((p,i)=> p ? '<button class="chip '+(tab===i?"on":"")+'" data-tab="'+i+'">'+(i===me?"You":esc(p.name))+'</button>' : '').join("");
+  put("#teams", '<div class="tabs">'+tb+'</div>'+teamHtml(tab));
+  put("#log", (G.log||[]).map(esc).join("<br>"));
+}
+document.addEventListener("click", e => {
+  const t = e.target;
+  const a = t.closest("[data-a]"); if (a && !a.disabled) return act(a.dataset.a);
+  const b = t.closest("[data-tab]"); if (b){ tab = +b.dataset.tab; draw(); return; }
+  if (t.closest("#bClose")){ try{ tg.close(); }catch(x){ location.href="/app"; } }
+});
+poll(); setInterval(poll, 1200); setInterval(()=>{ if (G && G.deadline) draw(); }, 500);
+</script></body></html>

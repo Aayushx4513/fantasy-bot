@@ -1,4 +1,4 @@
-import asyncio, html, json, os, random, time
+import asyncio, html, json, os, random, re, threading, time
 from collections import Counter
 from pvp_sim import play, overs_s, fkey
 
@@ -6,6 +6,9 @@ CMDS = {"pvp_ipl": "IPL", "pvp_t20i": "T20I", "pvp_odi": "ODI", "pvp_test": "TES
 BUDGET, SLOTS, MAXSKIP, MAX_RAISES, MINP = 110, 11, 2, 3, 2
 TURN_S, COUNTER_S, INVITE_S = 30, 10, 60
 games, user_game = {}, {}
+_L = threading.RLock()
+_LOOP = None; _BOT = None; _LINK = None
+_done, _last = {}, {}
 _DATA = {}
 
 def pool_for(fmt):
@@ -191,26 +194,28 @@ def render(g):
         t += f'\n📊 Pre-match win chance: {m["prob"][0]}% – {m["prob"][1]}%\n\n{stars(g, m)}\n'
         for i in (0, 1): t += f'\n{"🔵" if i == 0 else "🔴"} <b>{esc(g["ps"][i]["name"])}</b> ({BUDGET - g["ps"][i]["budget"]} Cr)\n{sheet(g["ps"][i])}\n'
         return t, None
-    t = f"{head}\n\n{line(g, 0)}\n{line(g, 1)}\n\n"
+    t = f"{head}\n\n"
+    for i in (0, 1):
+        t += line(g, i) + "\n"
+        t += "\n".join(f'   {ROLE.get(x["r"], "")} {esc(x["n"])} · {pr}' for x, pr in zip(g["ps"][i]["team"], g["ps"][i]["paid"])) + ("\n" if g["ps"][i]["team"] else "") + "\n"
     if g["phase"] == "sim": return t + "⚙️ Simulating the match…", None
-    t += card_txt(g["card"], fmt) + "\n\n"
+    t += "🎯 <b>On the block:</b>\n" + card_txt(g["card"], fmt) + "\n"
     if g["phase"] == "nom":
-        p = g["ps"][g["turn"]]; left = MAXSKIP - p["skips"]
-        t += f'{mention(p)}, your call! ⏱ {TURN_S}s'
-        kb = [[B(f'✅ Bid {g["card"]["p"]} Cr', callback_data=f"pvp:{c}:bid")]]
-        kb[0].append(B(f"⏭ Skip ({left} left)", callback_data=f"pvp:{c}:skip"))
+        t += f'\n👉 {mention(g["ps"][g["turn"]])} is deciding… ⏱ {TURN_S}s'
     else:
         h = g["ps"][g["holder"]]; ch = g["ps"][1 - g["holder"]]
-        t += f'💰 Bid: <b>{g["price"]} Cr</b> by {mention(h)}\n{mention(ch)}, raise or pass? ⏱ {COUNTER_S}s'
-        row = [B(f"+{i}", callback_data=f"pvp:{c}:r{i}") for i in (1, 2, 5) if can_raise(g, 1 - g["holder"], i)]
-        kb = [row, [B("🚫 Pass", callback_data=f"pvp:{c}:pass")]] if row else [[B("🚫 Pass", callback_data=f"pvp:{c}:pass")]]
-    if g["log"]: t += "\n\n" + "\n".join(g["log"][-4:])
+        t += f'\n💰 Bid <b>{g["price"]} Cr</b> by {mention(h)} · {mention(ch)} to raise or pass ⏱ {COUNTER_S}s'
+    if g["log"]: t += "\n\n" + "\n".join(g["log"][-3:])
+    kb = [[B("📱 Play in Mini App", url=g.get("link") or "https://t.me")]]
     return t, M(kb)
 
 # ---------------- telegram layer ----------------
 def _drop(g):
-    games.pop(g["chat"], None)
-    for p in g["ps"]: user_game.pop(p["uid"], None)
+    with _L:
+        games.pop(g["chat"], None)
+        for p in g["ps"]: user_game.pop(p["uid"], None); _last[p["uid"]] = g["chat"]
+        _done[g["chat"]] = g; g["t_done"] = time.time()
+        for k in [k for k, v in _done.items() if time.time() - v.get("t_done", 0) > 3600]: _done.pop(k, None)
 
 async def refresh(g, bot):
     async with g["lock"]:
@@ -232,19 +237,28 @@ async def _edit(g, bot, tk=None):
         if "not modified" not in str(e).lower(): print("pvp edit:", e)
 
 def arm(g, bot):
-    g["ver"] += 1; tok = g["ver"]
-    secs = {"invite": INVITE_S, "nom": TURN_S, "cnt": COUNTER_S}.get(g["phase"])
+    with _L:
+        g["ver"] += 1; tok = g["ver"]
+        secs = {"invite": INVITE_S, "nom": TURN_S, "cnt": COUNTER_S}.get(g["phase"])
+        g["deadline"] = time.time() + secs if secs else None
     if secs: asyncio.create_task(_timer(g, bot, tok, secs))
 
 async def _timer(g, bot, tok, secs):
     await asyncio.sleep(secs)
     if g["ver"] != tok or g["chat"] not in games or games[g["chat"]] is not g: return
-    if g["phase"] == "invite":
-        g["phase"] = "done"; g["result"] = dict(abort="Challenge expired.")
-    else: timeout(g)
+    with _L:
+        if g["ver"] != tok: return
+        if g["phase"] == "invite":
+            g["phase"] = "done"; g["result"] = dict(abort="Challenge expired.")
+        else: timeout(g)
     await refresh(g, bot)
 
+def _ctx(bot):
+    global _LOOP, _BOT
+    _LOOP = asyncio.get_running_loop(); _BOT = bot
+
 async def cmd(update, ctx):
+    _ctx(ctx.bot)
     m = update.effective_message; chat = update.effective_chat; u = update.effective_user
     if not m or not u: return
     name = (m.text or "").split()[0][1:].split("@")[0].lower()
@@ -257,56 +271,129 @@ async def cmd(update, ctx):
     t = None; r = m.reply_to_message
     if r and r.from_user and not r.from_user.is_bot and r.from_user.id != u.id: t = r.from_user
     if t and t.id in user_game: return await m.reply_text("That player is busy in another PvP game.")
-    g = new_game(chat.id, fmt, u, t); games[chat.id] = g; user_game[u.id] = chat.id
+    try: me = await ctx.bot.get_me(); base = (os.environ.get("MINIAPP_LINK") or f"https://t.me/{me.username}").rstrip("/")
+    except Exception: base = "https://t.me"
+    with _L:
+        g = new_game(chat.id, fmt, u, t); games[chat.id] = g; user_game[u.id] = chat.id; _done.pop(chat.id, None)
+    g["link"] = base + ("&" if "?" in base else "?") + f"startapp=pvp_{chat.id}"
     txt, kb = render(g); msg = await m.reply_html(txt, reply_markup=kb, disable_web_page_preview=True)
     g["msg"] = msg.message_id; arm(g, ctx.bot)
 
-async def _cb(update, ctx):
+async def cb(update, ctx):
     from telegram.ext import ApplicationHandlerStop
-    q = update.callback_query; u = q.from_user
+    _ctx(ctx.bot)
+    q = update.callback_query; u = q.from_user; err = None; pin = False; g = None
     try:
         _, chat, act = q.data.split(":"); g = games.get(int(chat))
     except Exception: g = None
     if not g or g["msg"] != (q.message.message_id if q.message else None):
         await q.answer("This game has ended.", show_alert=True); raise ApplicationHandlerStop
-    err = None
-    if g["phase"] == "invite":
-        h = g["ps"][0]
-        if act == "dec":
-            if u.id not in (h["uid"], g["target"]): err = "Only the players can do this."
-            else: g["phase"] = "done"; g["result"] = dict(abort="Challenge cancelled.")
-        elif act == "acc":
-            if u.id == h["uid"]: err = "Wait for an opponent!"
-            elif g["target"] and u.id != g["target"]: err = "This challenge isn't for you."
-            elif u.id in user_game: err = "You are already in a PvP game."
-            else:
-                g["ps"].append(dict(uid=u.id, name=(u.first_name or "Player")[:20], budget=BUDGET, skips=0, team=[], paid=[]))
-                user_game[u.id] = g["chat"]; start_draft(g)
-                try: await ctx.bot.pin_chat_message(g["chat"], g["msg"], disable_notification=True)
-                except Exception: pass
-        else: err = "Not available."
-    else:
-        fn = {"bid": lambda: act_bid(g, u.id), "skip": lambda: act_skip(g, u.id), "pass": lambda: act_pass(g, u.id),
-              "r1": lambda: act_raise(g, u.id, 1), "r2": lambda: act_raise(g, u.id, 2), "r5": lambda: act_raise(g, u.id, 5)}.get(act)
-        if u.id not in (p["uid"] for p in g["ps"]): err = "You are not in this game."
-        elif fn: err = fn()
-        else: err = "Unknown action."
+    with _L:
+        if g["phase"] != "invite": err = "Play in the Mini App 📱"
+        else:
+            h = g["ps"][0]
+            if act == "dec":
+                if u.id not in (h["uid"], g["target"]): err = "Only the players can do this."
+                else: g["phase"] = "done"; g["result"] = dict(abort="Challenge cancelled.")
+            elif act == "acc":
+                if u.id == h["uid"]: err = "Wait for an opponent!"
+                elif g["target"] and u.id != g["target"]: err = "This challenge isn't for you."
+                elif u.id in user_game: err = "You are already in a PvP game."
+                else:
+                    g["ps"].append(dict(uid=u.id, name=(u.first_name or "Player")[:20], budget=BUDGET, skips=0, team=[], paid=[]))
+                    user_game[u.id] = g["chat"]; start_draft(g); pin = True
+            else: err = "Not available."
     await q.answer(err or "", show_alert=bool(err))
+    if pin:
+        try: await ctx.bot.pin_chat_message(g["chat"], g["msg"], disable_notification=True)
+        except Exception: pass
     if not err: await refresh(g, ctx.bot)
     raise ApplicationHandlerStop
 
-async def cb(update, ctx):
-    from telegram.ext import ApplicationHandlerStop
-    import traceback
-    q = update.callback_query
-    print("pvp cb fired:", q.data if q else None, "by", q.from_user.id if q else None, flush=True)
-    try: await _cb(update, ctx)
-    except ApplicationHandlerStop: raise
-    except Exception as e:
-        traceback.print_exc()
-        try: await q.answer("PvP error: " + type(e).__name__ + ": " + str(e)[:150], show_alert=True)
-        except Exception: pass
-        raise ApplicationHandlerStop
+
+# ---------------- mini app (web) ----------------
+_HERE = os.path.dirname(os.path.abspath(__file__))
+def _plain(t): return html.unescape(re.sub(r"<[^>]+>", "", t))
+
+def view(g, uid):
+    ps = g["ps"]; me = next((i for i, p in enumerate(ps) if p["uid"] == uid), -1)
+    ph = g["phase"]; actor = g["turn"] if ph == "nom" else (1 - g["holder"] if ph == "cnt" else -1)
+    d = dict(chat=g["chat"], fmt=g["fmt"], phase=ph, me=me, actor=actor, deadline=g.get("deadline"), now=time.time(),
+             budget=BUDGET, slots=SLOTS, maxskip=MAXSKIP, log=[_plain(x) for x in g["log"][-6:]])
+    d["players"] = [dict(name=p["name"], budget=p["budget"], skips=MAXSKIP - p["skips"], n=len(p["team"]),
+                         team=[dict(n=x["n"], r=x["r"], bat=x["bat"], bowl=x["bowl"], os=x.get("os", 0), c=x["c"], paid=pr)
+                               for x, pr in zip(p["team"], p["paid"])]) for p in ps]
+    if len(ps) < 2: d["players"].append(None)
+    if ph in ("nom", "cnt") and g["card"]:
+        c = g["card"]; d["card"] = dict(n=c["n"], r=c["r"], bat=c["bat"], bowl=c["bowl"], os=c.get("os", 0), c=c["c"], p=c["p"])
+        d["price"] = g["price"] if ph == "cnt" else c["p"]; d["holder"] = g["holder"] if ph == "cnt" else -1; d["raises"] = g["raises"]
+        act = {}
+        if me == actor:
+            if ph == "nom": act = dict(bid=c["p"], skip=max(0, MAXSKIP - ps[me]["skips"]))
+            else: act = dict(raise_=[i for i in (1, 2, 5) if can_raise(g, me, i)], pass_=True)
+        d["actions"] = act
+    if ph == "done" and g.get("result"):
+        m = g["result"]
+        if "abort" in m: d["result"] = dict(abort=m["abort"])
+        else:
+            d["result"] = dict(winner=m["winner"], how=m["how"], prob=m["prob"], test=m["test"], stars=_plain(stars(g, m)).split("\n"),
+                               inns=[dict(team=t, runs=i["runs"], wkts=i["wkts"], ov=overs_s(i["balls"]), all_out=i["all_out"]) for t, i in zip(m["order"], m["inns"])])
+    return d
+
+_ACTS = {"bid": lambda g, u, a: act_bid(g, u), "skip": lambda g, u, a: act_skip(g, u), "pass": lambda g, u, a: act_pass(g, u),
+         "r1": lambda g, u, a: act_raise(g, u, 1), "r2": lambda g, u, a: act_raise(g, u, 2), "r5": lambda g, u, a: act_raise(g, u, 5)}
+
+def web_find(uid, chat=None):
+    with _L:
+        if chat is not None:
+            g = games.get(chat) or _done.get(chat)
+        else:
+            c = user_game.get(uid) or _last.get(uid); g = (games.get(c) or _done.get(c)) if c is not None else None
+        return g
+
+def web_act(g, uid, act):
+    with _L:
+        if g["chat"] not in games or games[g["chat"]] is not g: return "This game has ended."
+        if not any(p["uid"] == uid for p in g["ps"]): return "You are not in this game."
+        fn = _ACTS.get(act)
+        if not fn: return "Unknown action."
+        err = fn(g, uid, act)
+    if not err and _LOOP and _BOT:
+        asyncio.run_coroutine_threadsafe(refresh(g, _BOT), _LOOP)
+    return err
+
+def register_web(flask_app, guard, M):
+    from flask import request, Response, jsonify
+    J = getattr(M, "_json", None) or (lambda b, c=200: (jsonify(b), c))
+
+    @flask_app.route("/pvp")
+    def pvp_page():
+        with open(os.path.join(_HERE, "pvp_ui.html"), encoding="utf-8") as f:
+            r = Response(f.read(), mimetype="text/html")
+        r.headers["Cache-Control"] = "no-store"; return r
+
+    @flask_app.route("/api/pvp/state")
+    @guard
+    def pvp_state(u):
+        c = request.args.get("c", "").strip()
+        try: chat = int(c) if c else None
+        except ValueError: return J({"game": None, "error": "bad id"}, 400)
+        g = web_find(u["id"], chat)
+        if g is None: return J({"game": None})
+        with _L: v = view(g, u["id"])
+        return J({"game": v})
+
+    @flask_app.route("/api/pvp/act", methods=["POST"])
+    @guard
+    def pvp_act(u):
+        b = request.get_json(silent=True) or {}
+        try: chat = int(b.get("c"))
+        except (TypeError, ValueError): return J({"error": "bad id"}, 400)
+        g = web_find(u["id"], chat)
+        if g is None: return J({"error": "This game has ended."}, 400)
+        err = web_act(g, u["id"], str(b.get("act", "")))
+        with _L: v = view(g, u["id"])
+        return J({"game": v, "error": err}, 400 if err else 200)
 
 def register(app):
     from telegram.ext import CommandHandler, CallbackQueryHandler
