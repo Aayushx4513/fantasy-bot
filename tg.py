@@ -7638,7 +7638,6 @@ async def bet(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if balance < amount:
         keyboard = [
-            [InlineKeyboardButton("💰 EARN CREDITS", callback_data="earn_open")]
         ]
 
         await update.message.reply_text(
@@ -7688,7 +7687,6 @@ async def bet(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # 🔥 EARN BUTTON
     keyboard = [
-        [InlineKeyboardButton("💰 EARN CREDITS", callback_data="earn_open")]
     ]
 
     await update.message.reply_text(
