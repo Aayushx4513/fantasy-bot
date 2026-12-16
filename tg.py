@@ -12634,6 +12634,31 @@ live_matches = {}
 
 # ============ NAYE LIVE MATCH COMMANDS ============
 
+async def livematches_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    import html as _h
+    rows = []
+    for cid, b in list(live_matches.items()):
+        if not b.get("active"): continue
+        try: title = (await context.bot.get_chat(cid)).title or "Private group"
+        except Exception: title = "Private group"
+        bt = b.get("batting_team") or b.get("team1")
+        balls = b.get("balls", 0); ov = b.get("overs", 0)
+        t = f"🏟 <b>{_h.escape(str(title))}</b>\n   {_h.escape(str(b.get('team1')))} vs {_h.escape(str(b.get('team2')))}\n"
+        t += f"   🏏 {_h.escape(str(bt))} <b>{b.get('runs', 0)}/{b.get('wkts', 0)}</b> ({balls // 6}.{balls % 6} / {ov} ov)"
+        if b.get("innings") == 2 and b.get("target"):
+            need = b["target"] - b.get("runs", 0); left = max(0, ov * 6 - balls)
+            t += f"\n   🎯 Target {b['target']} · need {max(0, need)} from {left} balls"
+        else:
+            t += "\n   1st innings"
+        rows.append(t)
+    if not rows:
+        await update.message.reply_text("No live matches right now.")
+        return
+    shown = rows[:10]
+    msg = f"🔴 <b>LIVE MATCHES ({len(rows)})</b>\n\n" + "\n\n".join(f"{i}. {r}" for i, r in enumerate(shown, 1))
+    if len(rows) > 10: msg += f"\n\n…and {len(rows) - 10} more"
+    await update.message.reply_text(msg, parse_mode="HTML")
+
 async def st_match(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.message.chat.id
     user_id = update.effective_user.id
@@ -13019,6 +13044,7 @@ async def main():
     app.add_handler(CommandHandler("balance", balance))
     app.add_handler(CommandHandler("sendhere", sendhere_cmd))
     app.add_handler(CommandHandler("stmatch", st_match))
+    app.add_handler(CommandHandler("livematches", livematches_cmd))
     app.add_handler(CommandHandler("score", show_score))
     app.add_handler(CommandHandler("target", show_target))
     app.add_handler(CommandHandler("changeinnings", change_innings))
