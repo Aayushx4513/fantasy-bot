@@ -11749,16 +11749,20 @@ async def rob_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 user_id
             )
 
+            total_stolen = await db.fetchval(
+                "SELECT COALESCE(SUM(amount), 0) FROM rob_history WHERE robber_id = $1 AND success = TRUE",
+                user_id
+            )
+
             await close_db(db)
 
             await query.edit_message_text(
                 f"🎉 *ROB SUCCESSFUL!*\n\n"
                 f"👤 *Target:* {target_name}\n"
                 f"💰 *Stolen:* {amount:,}\n"
+                f"🏴‍☠️ *Total Stolen (all time):* {total_stolen:,}\n"
                 f"📊 *Your Balance:* {new_user_bal:,}\n\n"
-                f"🎯 *Robs Left:* {3 - new_count}/3\n"
-                f"🕐 *Robber cooldown:* 1 hour\n"
-                f"🕐 *Target cooldown:* 3 hours",
+                f"🎯 *Robs Left:* {3 - new_count}/3",
                 parse_mode="Markdown"
             )
 
