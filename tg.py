@@ -11452,9 +11452,15 @@ async def rob(update: Update, context: ContextTypes.DEFAULT_TYPE):
             hours = remaining // 3600
             minutes = (remaining % 3600) // 60
 
+            total_stolen = await db.fetchval(
+                "SELECT COALESCE(SUM(amount), 0) FROM rob_history WHERE robber_id = $1 AND success = TRUE",
+                update.effective_user.id
+            )
+
             await update.message.reply_text(
                 f"🛡️ *TARGET PROTECTED!*\n\n"
                 f"👤 *Target:* {target.first_name}\n"
+                f"🏴‍☠️ *Total Stolen (all time):* {total_stolen:,}\n"
                 f"🛡️ *Protection:* Active ({hours}h {minutes}m left)\n\n"
                 f"❌ *Cannot rob them!*",
                 parse_mode="Markdown"
@@ -11816,12 +11822,18 @@ async def rob_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 user_id
             )
 
+            total_stolen = await db.fetchval(
+                "SELECT COALESCE(SUM(amount), 0) FROM rob_history WHERE robber_id = $1 AND success = TRUE",
+                user_id
+            )
+
             await close_db(db)
 
             await query.edit_message_text(
                 f"❌ *ROB FAILED!*\n\n"
                 f"👤 *Target:* {target_name}\n"
                 f"💸 *Fine:* {fine:,}\n"
+                f"🏴‍☠️ *Total Stolen (all time):* {total_stolen:,}\n"
                 f"📊 *Your Balance:* {new_user_bal:,}\n\n"
                 f"🎯 *Robs Left:* {3 - new_count}/3\n"
                 f"🕐 *Robber cooldown:* 1 hour",
