@@ -39,6 +39,22 @@ h2{margin:0}button{font-family:inherit;cursor:pointer}
 .big{font-size:26px;font-weight:900;color:var(--gold);text-align:center;margin:6px 0}
 .sc{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #1d2a70;font-weight:700}
 .pbar{display:flex;height:10px;border-radius:6px;overflow:hidden;margin-top:6px}.pbar i{display:block}
+
+.prog{margin-top:10px;display:flex;gap:10px}.prog>div{flex:1;min-width:0}
+.prog .t{display:flex;justify-content:space-between;font-size:12px;font-weight:800;margin-bottom:5px}
+.seg{display:flex;gap:2px}.seg i{flex:1;height:9px;border-radius:3px;background:#17205f}.seg i.f{background:var(--a)}.seg.b i.f{background:var(--b)}
+.pc2{background:linear-gradient(160deg,#142066,#0c1342);border:1px solid var(--gold);border-radius:18px;padding:16px;margin-top:12px}
+.pc2 .nm{font-size:23px;font-weight:900}.pc2 .org{color:var(--mut);font-size:13px;font-weight:700;margin-top:2px}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.tag{font-size:12px;font-weight:800;border-radius:8px;padding:4px 9px;background:#0b1240;border:1px solid var(--line)}
+.tag.g{color:var(--gold);border-color:#7a6320}.tag.r{color:var(--bad);border-color:#6b2a3a}.tag.k{color:#7fd0ff;border-color:#2a5a8a}
+.sg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+.sg div{background:#0b1240;border:1px solid var(--line);border-radius:10px;padding:7px 4px;text-align:center}.sg b{display:block;font-size:16px}.sg span{font-size:10px;color:var(--mut);font-weight:700}
+.sh{font-size:11px;color:var(--mut);font-weight:800;letter-spacing:.06em;margin-top:12px;text-transform:uppercase}
+.why{margin-top:12px;border-radius:12px;padding:9px 12px;font-size:13px;font-weight:700;background:#0b1240;border:1px solid var(--line)}.why.ok{border-color:var(--ok);color:var(--ok)}.why.no{border-color:#6b2a3a;color:#ffb3bc}
+.pb2{display:flex;justify-content:space-between;align-items:baseline;margin-top:12px}.pb2 .price{margin:0;text-align:left;font-size:34px}
+.li small{color:var(--mut);font-weight:700;display:block;font-size:11px}
+.lu{display:flex;gap:8px;align-items:center;font-size:13px;padding:6px 0;border-bottom:1px solid #1d2a70}.lu b{width:20px;color:var(--mut)}.lu .n{flex:1;font-weight:700}.lu small{color:var(--mut);font-weight:700}
+.bp{font-size:13px;line-height:1.7;margin-top:6px}
 </style></head><body>
 <div class="top"><h2 id="ttl">🏏 PvP Draft</h2><button class="chip" id="bApp">← App</button></div>
 <div id="stat"></div><div id="duel"></div><div id="stage"></div><div id="teams"></div><div id="log" class="log"></div>
@@ -75,17 +91,51 @@ async function act(a){
   catch(e){ if (e.game) setG(e.game); toast(e.message); haptic("error"); }
   busy = false; draw();
 }
-function needs(p){
-  let wk=0,bw=0,bt=0; p.team.forEach(x=>{ if(x.r==="WK"){wk++;bt++;} else if(x.r==="BOWL"||x.r==="AR") bw++; else bt++; });
-  const c = (ok,t) => '<span class="'+(ok?"ok":"")+'">'+t+'</span>';
-  return '<div class="need">'+c(wk>=1,"🧤 "+Math.min(wk,1)+"/1")+c(bw>=4,"🎯 "+Math.min(bw,4)+"/4")+c(bt>=3,"🏏 "+Math.min(bt,3)+"/3")+'</div>';
+
+const SL = {Opener:"Opens the batting", "Top order":"Top order (3-4)", "Middle order":"Middle order (5-6)", "Finisher":"Finisher (death overs)", "Lower order":"Lower order", Tail:"Tail-ender"};
+function tags(c){
+  let h = '<span class="tag">'+IC[c.r]+' '+RN[c.r]+'</span>';
+  if (c.os) h += '<span class="tag r">✈️ Overseas</span>';
+  if (c.bs) h += '<span class="tag g">🏏 '+esc(c.bs)+'</span>';
+  if (c.ws) h += '<span class="tag k">🎯 '+esc(c.ws)+'</span>';
+  return h;
+}
+function stats(c){
+  const s = c.st || {}; if (!s.m) return '';
+  const f = (v,d) => v==null ? '–' : (typeof v==="number" ? (d!=null ? v.toFixed(d) : v) : v);
+  let h = '<div class="sh">Career stats ('+(G.fmt==="IPL"?"IPL":G.fmt)+')</div><div class="sg"><div><b>'+f(s.m)+'</b><span>MATCHES</span></div>';
+  if (c.r !== "BOWL" || c.bat >= 40){ h += '<div><b>'+f(s.r)+'</b><span>RUNS</span></div><div><b>'+f(s.a,1)+'</b><span>BAT AVG</span></div><div><b>'+f(s.sr,0)+'</b><span>STRIKE RATE</span></div>'; }
+  h += '</div>';
+  if (c.r !== "BAT" && c.r !== "WK" && (s.w||0) > 0){ h += '<div class="sg" style="margin-top:6px"><div><b>'+f(s.w)+'</b><span>WICKETS</span></div><div><b>'+f(s.e,2)+'</b><span>ECONOMY</span></div><div><b>'+f(s.ba,1)+'</b><span>BOWL AVG</span></div></div>'; }
+  return h;
+}
+function why(){
+  const n = G.needs, c = G.card; if (!n || !c) return '';
+  const need = []; if (n.wk) need.push("🧤 "+n.wk+" keeper"); if (n.bowl) need.push("🎯 "+n.bowl+" more bowler"+(n.bowl>1?"s":"")); if (n.bat) need.push("🏏 "+n.bat+" more batter"+(n.bat>1?"s":""));
+  const fills = (c.r==="WK"&&n.wk) || ((c.r==="BOWL"||c.r==="AR")&&n.bowl) || ((c.r==="BAT"||c.r==="WK")&&n.bat);
+  let t = need.length ? 'Your team still needs: '+need.join(" · ") : 'Your core roles are covered ✅';
+  t += '<br>Slots left '+n.left+' · you can spend up to <b>'+n.cap+' Cr</b> on one player';
+  if (n.osmax != null) t += '<br>Overseas '+n.os+'/'+n.osmax;
+  return '<div class="why '+(fills?"ok":"")+'">'+(fills?'✅ This player fills a need<br>':'')+t+'</div>';
+}
+function bar(i){
+  const p = G.players[i]; if (!p) return '<div><div class="t"><span>—</span><span>0/'+G.slots+'</span></div><div class="seg">'+'<i></i>'.repeat(G.slots)+'</div></div>';
+  let s = ''; for (let k=0;k<G.slots;k++) s += '<i class="'+(k<p.n?"f":"")+'"></i>';
+  return '<div><div class="t"><span class="'+(i===0?"pa":"pb")+'">'+(i===G.me?"You":esc(p.name))+'</span><span>'+p.n+'/'+G.slots+' · '+p.budget+' Cr</span></div><div class="seg '+(i===1?"b":"")+'">'+s+'</div></div>';
 }
 function teamHtml(i){
   const p = G.players[i]; if (!p) return '<div class="sub mt">Waiting for opponent…</div>';
-  let h = '<div class="sub mt"><b class="'+(i===0?"pa":"pb")+'">'+esc(p.name)+'</b> · '+p.n+'/'+G.slots+' · '+p.budget+' Cr left</div>';
-  if (G.phase !== "done") h += needs(p);
-  p.team.forEach(x => { h += '<div class="li"><span>'+IC[x.r]+'</span><span class="n">'+esc(x.n)+(x.os?' <span class="ow">OS</span>':'')+'</span><span class="pr">'+x.paid+' Cr</span></div>'; });
+  let h = '<div class="sub mt"><b class="'+(i===0?"pa":"pb")+'">'+esc(p.name)+'</b> · skips left '+p.skips+'</div>';
+  p.team.forEach(x => { h += '<div class="li"><span>'+IC[x.r]+'</span><span class="n">'+esc(x.n)+(x.os?' <span class="ow">OS</span>':'')+'<small>'+esc([x.t||x.c, x.bs, x.ws].filter(Boolean).join(" · "))+'</small></span><span class="pr">'+x.paid+' Cr</span></li>'.replace("</li>","</div>"); });
   for (let k = p.n; k < G.slots; k++) h += '<div class="li empty"><span>·</span><span class="n">empty slot</span></div>';
+  return h;
+}
+function lineupHtml(i){
+  const R = G.result, L = R.lu && R.lu[i]; if (!L) return '';
+  let h = '<div class="sh">'+esc(G.players[i].name)+' · batting order</div>';
+  L.bat.forEach((x,k)=>{ h += '<div class="lu"><b>'+(k+1)+'</b><span class="n">'+esc(x.n)+'</span><small>'+esc(x.bs||RN[x.r])+'</small></div>'; });
+  const j = a => a.length ? esc(a.join(", ")) : "–";
+  h += '<div class="bp"><b>Bowling plan</b><br>⚡ New ball: '+j(L.pp)+'<br>🔄 Middle: '+j(L.mid)+'<br>💥 Death: '+j(L.dd)+'</div>';
   return h;
 }
 function draw(){
@@ -96,11 +146,10 @@ function draw(){
   $("#ttl").textContent = "🏏 PvP Draft · " + G.fmt;
   const P = G.players, me = G.me, ph = G.phase;
   if (!tabSet){ tab = me === 1 ? 1 : 0; tabSet = true; }
-  // status
   let st = "", cls = "banner";
-  if (ph === "invite"){ st = "Waiting for the opponent to accept in the group chat…"; }
-  else if (ph === "sim"){ st = "⚙️ Simulating the match…"; }
-  else if (ph === "done"){ st = G.result && G.result.abort ? "Game ended" : "Match finished"; }
+  if (ph === "invite") st = "Waiting for the opponent to accept in the group chat…";
+  else if (ph === "sim") st = "⚙️ Simulating the match…";
+  else if (ph === "done") st = G.result && G.result.abort ? "Game ended" : "Match finished";
   else {
     const actor = P[G.actor];
     if (me === G.actor){ cls += " me"; st = ph === "nom" ? "🔥 Your turn — bid or skip" : "🔥 Raise the bid or pass"; }
@@ -108,25 +157,22 @@ function draw(){
   }
   const rem = G.deadline ? Math.max(0, Math.ceil(G.deadline - (Date.now()/1000 + off))) : null;
   put("#stat", '<div class="'+cls+'">'+st+(rem!=null && (ph==="nom"||ph==="cnt") ? '<small class="'+(rem<=8?"cd low":"cd")+'">⏱ '+rem+'s</small>' : (me<0 && ph!=="done" ? '<small>Spectator view</small>' : ''))+'</div>');
-  // duel
-  let dh = "";
-  P.forEach((p,i)=>{ if (!p){ dh += '<div><div class="nm">—</div><div class="bd">'+G.budget+'</div><div class="ct">open seat</div></div>'; return; }
-    dh += '<div class="'+(G.actor===i?"on":"")+'"><div class="nm '+(i===0?"pa":"pb")+'">'+(i===me?"You · ":"")+esc(p.name)+'</div><div class="bd">'+p.budget+' <span style="font-size:13px;color:var(--mut)">Cr</span></div><div class="ct">'+p.n+'/'+G.slots+' · skips '+p.skips+'</div></div>'; });
-  put("#duel", '<div class="duel">'+dh+'</div>');
-  // stage
+  put("#duel", '<div class="prog">'+bar(0)+bar(1)+'</div>');
   let sg = "";
   if ((ph === "nom" || ph === "cnt") && G.card){
     const c = G.card, a = G.actions || {};
-    sg = '<div class="card pc"><div class="ic">'+IC[c.r]+'</div><div class="nm">'+esc(c.n)+(c.os?' <span class="ow">OVERSEAS</span>':'')+'</div><div class="rl">'+RN[c.r]+' · '+esc(c.c)+'</div>'
+    sg = '<div class="pc2"><div class="nm">'+IC[c.r]+' '+esc(c.n)+'</div><div class="org">'+esc(c.c)+(c.t?' · '+esc(c.t):'')+'</div><div class="tags">'+tags(c)+'</div>'
+      + stats(c)
       + '<div class="rt"><span>Bat</span><i><b style="width:'+c.bat+'%"></b></i><em>'+c.bat+'</em></div><div class="rt"><span>Bowl</span><i><b style="width:'+c.bowl+'%"></b></i><em>'+c.bowl+'</em></div>'
-      + '<div class="price">'+(ph==="cnt"?G.price:c.p)+' Cr</div><div class="sub">'+(ph==="cnt" ? 'Current bid by <b>'+esc(P[G.holder].name)+'</b>' : 'Base price')+'</div></div>';
+      + why()
+      + '<div class="pb2"><div class="price">'+(ph==="cnt"?G.price:c.p)+' Cr</div><div class="sub">'+(ph==="cnt" ? 'Bid by <b>'+esc(P[G.holder].name)+'</b>' : 'Base price')+'</div></div></div>';
     if (me === G.actor){
       const d = busy ? " disabled" : "";
       if (ph === "nom") sg += '<div class="row mt"><button class="btn" data-a="bid"'+d+'>✅ Bid '+a.bid+' Cr</button>'+(a.skip>0?'<button class="btn ghost" data-a="skip"'+d+'>⏭ Skip ('+a.skip+' left)</button>':'<button class="btn ghost" disabled>No skips left</button>')+'</div>';
       else { sg += '<div class="row mt">'; (a.raise_||[]).forEach(i=>{ sg += '<button class="btn" data-a="r'+i+'"'+d+'>+'+i+'</button>'; }); sg += '<button class="btn red" data-a="pass"'+d+'>🚫 Pass</button></div>'; }
     }
   } else if (ph === "invite"){
-    sg = '<div class="card sub">Opponent must tap <b>Accept / Join</b> on the group message. You can come back here once the draft starts.</div>';
+    sg = '<div class="card sub">Opponent must tap <b>Accept / Join</b> on the group message. Come back here once the draft starts.</div>';
   } else if (ph === "done" && G.result){
     const R = G.result;
     if (R.abort) sg = '<div class="card"><div class="big">❌</div><div class="sub" style="text-align:center">'+esc(R.abort)+'</div></div>';
@@ -136,13 +182,13 @@ function draw(){
       R.inns.forEach(i => { h += '<div class="sc"><span class="'+(i.team===0?"pa":"pb")+'">'+esc(P[i.team].name)+'</span><span>'+i.runs+(i.all_out?'':'/'+i.wkts)+' <span class="sub">('+i.ov+' ov)</span></span></div>'; });
       h += '<div class="sub mt">Pre-match win chance</div><div class="pbar"><i style="width:'+R.prob[0]+'%;background:var(--a)"></i><i style="width:'+R.prob[1]+'%;background:var(--b)"></i></div><div class="row sub" style="justify-content:space-between"><span>'+R.prob[0]+'%</span><span style="text-align:right">'+R.prob[1]+'%</span></div>';
       (R.stars||[]).forEach(s => { h += '<div class="sub mt">'+esc(s)+'</div>'; });
+      h += lineupHtml(0) + lineupHtml(1);
       sg = h + '<div class="mt"><button class="btn ghost" id="bClose">Close</button></div></div>';
     }
   }
   put("#stage", sg);
-  // teams
-  const tb = P.map((p,i)=> p ? '<button class="chip '+(tab===i?"on":"")+'" data-tab="'+i+'">'+(i===me?"You":esc(p.name))+'</button>' : '').join("");
-  put("#teams", '<div class="tabs">'+tb+'</div>'+teamHtml(tab));
+  const tb = P.map((p,i)=> p ? '<button class="chip '+(tab===i?"on":"")+'" data-tab="'+i+'">'+(i===me?"Your team":esc(p.name))+'</button>' : '').join("");
+  put("#teams", ph==="done" ? '' : '<div class="tabs">'+tb+'</div>'+teamHtml(tab));
   put("#log", (G.log||[]).map(esc).join("<br>"));
 }
 document.addEventListener("click", e => {

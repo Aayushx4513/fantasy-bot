@@ -1,6 +1,6 @@
 import asyncio, html, json, os, random, re, threading, time
 from collections import Counter
-from pvp_sim import play, overs_s, fkey
+from pvp_sim import play, overs_s, fkey, plan
 
 CMDS = {"pvp_ipl": "IPL", "pvp_t20i": "T20I", "pvp_odi": "ODI", "pvp_test": "TEST"}
 BUDGET, SLOTS, MAXSKIP, MAX_RAISES, MINP = 110, 11, 2, 3, 2
@@ -138,11 +138,14 @@ def line(g, i):
 
 def card_txt(c, fmt):
     os_ = " ✈️ OS" if c.get("os") else ""
-    return f'{ROLE.get(c["r"], "")} <b>{esc(c["n"])}</b> · {c["r"]}{os_} · {esc(c["c"])}\nBat {c["bat"]} | Bowl {c["bowl"]} · Base <b>{c["p"]} Cr</b>'
+    tm = f' · {esc(c["t"])}' if c.get("t") else ""
+    ex = " · ".join(x for x in (c.get("bs"), _ws(c)) if x)
+    return f'{ROLE.get(c["r"], "")} <b>{esc(c["n"])}</b> · {c["r"]}{os_} · {esc(c["c"])}{tm}\n' + (f'{esc(ex)}\n' if ex else "") + f'Bat {c["bat"]} | Bowl {c["bowl"]} · Base <b>{c["p"]} Cr</b>'
 
 def sheet(p):
-    rows = sorted(zip(p["team"], p["paid"]), key=lambda x: -x[1])
-    return "\n".join(f'{ROLE.get(c["r"], "")} {esc(c["n"])} · {pr} Cr' for c, pr in rows)
+    from pvp_sim import lineup
+    paid = {c["id"]: pr for c, pr in zip(p["team"], p["paid"])}
+    return "\n".join(f'{i}. {ROLE.get(c["r"], "")} {esc(c["n"])} · {paid[c["id"]]} Cr' for i, c in enumerate(lineup(p["team"])["order"], 1))
 
 def scoreline(g, m):
     names = [esc(g["ps"][i]["name"]) for i in (0, 1)]; out = []
@@ -313,6 +316,20 @@ async def cb(update, ctx):
 
 # ---------------- mini app (web) ----------------
 _HERE = os.path.dirname(os.path.abspath(__file__))
+def _ws(x):
+    w = x.get("ws") or ""
+    return " + ".join(w) if isinstance(w, list) else w
+
+def _cd(x):
+    return dict(n=x["n"], r=x["r"], bat=x["bat"], bowl=x["bowl"], os=x.get("os", 0), c=x["c"], t=x.get("t", ""),
+                bs=x.get("bs", ""), ws=_ws(x), st=x.get("st") or {}, p=x["p"])
+
+def _needs(g, pl):
+    t = pl["team"]; c = Counter(p["r"] for p in t); left = SLOTS - len(t)
+    return dict(left=left, wk=max(0, 1 - c["WK"]), bowl=max(0, 4 - c["BOWL"] - c["AR"]), bat=max(0, 3 - c["BAT"] - c["WK"]),
+                os=sum(p.get("os", 0) for p in t), osmax=4 if g["fmt"] == "IPL" else None,
+                cap=pl["budget"] - max(0, left - 1) * MINP)
+
 def _plain(t): return html.unescape(re.sub(r"<[^>]+>", "", t))
 
 def view(g, uid):
@@ -321,11 +338,11 @@ def view(g, uid):
     d = dict(chat=g["chat"], fmt=g["fmt"], phase=ph, me=me, actor=actor, deadline=g.get("deadline"), now=time.time(),
              budget=BUDGET, slots=SLOTS, maxskip=MAXSKIP, log=[_plain(x) for x in g["log"][-6:]])
     d["players"] = [dict(name=p["name"], budget=p["budget"], skips=MAXSKIP - p["skips"], n=len(p["team"]),
-                         team=[dict(n=x["n"], r=x["r"], bat=x["bat"], bowl=x["bowl"], os=x.get("os", 0), c=x["c"], paid=pr)
-                               for x, pr in zip(p["team"], p["paid"])]) for p in ps]
+                         team=[dict(_cd(x), paid=pr) for x, pr in zip(p["team"], p["paid"])]) for p in ps]
     if len(ps) < 2: d["players"].append(None)
     if ph in ("nom", "cnt") and g["card"]:
-        c = g["card"]; d["card"] = dict(n=c["n"], r=c["r"], bat=c["bat"], bowl=c["bowl"], os=c.get("os", 0), c=c["c"], p=c["p"])
+        c = g["card"]; d["card"] = _cd(c)
+        if me >= 0: d["needs"] = _needs(g, ps[me])
         d["price"] = g["price"] if ph == "cnt" else c["p"]; d["holder"] = g["holder"] if ph == "cnt" else -1; d["raises"] = g["raises"]
         act = {}
         if me == actor:
@@ -337,6 +354,7 @@ def view(g, uid):
         if "abort" in m: d["result"] = dict(abort=m["abort"])
         else:
             d["result"] = dict(winner=m["winner"], how=m["how"], prob=m["prob"], test=m["test"], stars=_plain(stars(g, m)).split("\n"),
+                               lu=[plan(ps[0]["team"]), plan(ps[1]["team"])],
                                inns=[dict(team=t, runs=i["runs"], wkts=i["wkts"], ov=overs_s(i["balls"]), all_out=i["all_out"]) for t, i in zip(m["order"], m["inns"])])
     return d
 
