@@ -4,7 +4,8 @@ from pvp_sim import play, overs_s, fkey, plan
 
 CMDS = {"pvp_ipl": "IPL", "pvp_t20i": "T20I", "pvp_odi": "ODI", "pvp_test": "TEST"}
 BUDGET, SLOTS, MAXSKIP, MAX_RAISES, MINP = 110, 11, 2, 3, 2
-TURN_S, COUNTER_S, INVITE_S = 30, 10, 60
+TURN_S, COUNTER_S, INVITE_S = 30, 20, 60
+MAXBASE = 10
 games, user_game = {}, {}
 _L = threading.RLock()
 _LOOP = None; _BOT = None; _LINK = None
@@ -16,7 +17,9 @@ def pool_for(fmt):
         p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pvp_players.json")
         try: _DATA.update(json.load(open(p, encoding="utf-8")))
         except Exception: pass
-    return [dict(x) for x in _DATA.get(fmt, [])]
+    out = [dict(x) for x in _DATA.get(fmt, [])]
+    for x in out: x["p"] = max(2, min(MAXBASE, round(x["p"] * MAXBASE / 18.0)))
+    return out
 
 def esc(s): return html.escape(str(s))
 def mention(p): return f'<a href="tg://user?id={p["uid"]}">{esc(p["name"])}</a>'
