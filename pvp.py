@@ -4,7 +4,7 @@ from pvp_sim import play, overs_s, fkey, plan
 
 CMDS = {"pvp_ipl": "IPL", "pvp_t20i": "T20I", "pvp_odi": "ODI", "pvp_test": "TEST"}
 BUDGET, SLOTS, MAXSKIP, MAX_RAISES, MINP = 110, 11, 2, 3, 2
-TURN_S, COUNTER_S, INVITE_S = 30, 20, 60
+TURN_S, COUNTER_S, INVITE_S = 20, 20, 60
 MAXBASE = 10
 games, user_game = {}, {}
 _L = threading.RLock()
