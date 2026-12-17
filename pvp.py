@@ -5,6 +5,7 @@ from pvp_sim import play, overs_s, fkey, plan
 CMDS = {"pvp_ipl": "IPL", "pvp_t20i": "T20I", "pvp_odi": "ODI", "pvp_test": "TEST"}
 BUDGET, SLOTS, MAXSKIP, MAX_RAISES, MINP = 110, 11, 2, 3, 2
 TURN_S, COUNTER_S, INVITE_S = 20, 20, 60
+FIRST_S = 30
 MAXBASE = 10
 games, user_game = {}, {}
 _L = threading.RLock()
@@ -45,7 +46,7 @@ def pl_legal(g, pl, card, price, strict=True):
 
 def start_draft(g):
     g["pool"] = pool_for(g["fmt"]); random.shuffle(g["pool"])
-    g["phase"] = "nom"; g["turn"] = g["nom"] = random.randint(0, 1)
+    g["phase"] = "nom"; g["first"] = True; g["strikes"] = [0, 0]; g["turn"] = g["nom"] = random.randint(0, 1)
     g["log"].append(f"🎲 {esc(g['ps'][g['turn']]['name'])} nominates first")
     advance(g)
 
@@ -82,7 +83,10 @@ def can_raise(g, i, inc=1):
 def act_bid(g, uid):
     if g["phase"] != "nom" or g["ps"][g["turn"]]["uid"] != uid: return "Not your turn"
     c = g["card"]; g["phase"] = "cnt"; g["price"] = c["p"]; g["holder"] = g["turn"]; g["raises"] = 0
-    if g["raises"] >= MAX_RAISES or not can_raise(g, 1 - g["turn"]): resolve(g)
+    g["first"] = False; g.setdefault("strikes", [0, 0])[g["turn"]] = 0
+    if not can_raise(g, 1 - g["turn"]):
+        g["log"].append(f"🔒 {esc(g['ps'][1 - g['turn']]['name'])} can't counter (budget / team rules)")
+        resolve(g)
     return None
 
 def resolve(g):
@@ -94,21 +98,25 @@ def act_raise(g, uid, inc):
     ch = 1 - g["holder"]
     if g["phase"] != "cnt" or g["ps"][ch]["uid"] != uid: return "Not your turn"
     if not can_raise(g, ch, inc): return "Can't afford / team rules"
-    g["price"] += inc; g["holder"] = ch; g["raises"] += 1
+    g["price"] += inc; g["holder"] = ch; g["raises"] += 1; g.setdefault("strikes", [0, 0])[ch] = 0
     g["log"].append(f"⬆️ {esc(g['ps'][ch]['name'])} raised to {g['price']} Cr")
-    if g["raises"] >= MAX_RAISES or not can_raise(g, 1 - ch): resolve(g)
+    if g["raises"] >= MAX_RAISES:
+        g["log"].append("🔒 Max raises reached"); resolve(g)
+    elif not can_raise(g, 1 - ch):
+        g["log"].append(f"🔒 {esc(g['ps'][1 - ch]['name'])} can't counter (budget / team rules)"); resolve(g)
     return None
 
 def act_pass(g, uid):
     ch = 1 - g["holder"]
     if g["phase"] != "cnt" or g["ps"][ch]["uid"] != uid: return "Not your turn"
+    g.setdefault("strikes", [0, 0])[ch] = 0
     resolve(g); return None
 
 def act_skip(g, uid):
     if g["phase"] != "nom" or g["ps"][g["turn"]]["uid"] != uid: return "Not your turn"
     pl = g["ps"][g["turn"]]
     if pl["skips"] >= MAXSKIP: return "No skips left"
-    pl["skips"] += 1; g["skipped"].append(g["card"])
+    pl["skips"] += 1; g["skipped"].append(g["card"]); g["first"] = False; g.setdefault("strikes", [0, 0])[g["turn"]] = 0
     g["log"].append(f"⏭ {esc(pl['name'])} skipped {esc(g['card']['n'])} ({MAXSKIP - pl['skips']} skips left)")
     g["turn"] = 1 - g["turn"]; g["nom"] = g["turn"]; advance(g); return None
 
@@ -245,7 +253,7 @@ async def _edit(g, bot, tk=None):
 def arm(g, bot):
     with _L:
         g["ver"] += 1; tok = g["ver"]
-        secs = {"invite": INVITE_S, "nom": TURN_S, "cnt": COUNTER_S}.get(g["phase"])
+        secs = {"invite": INVITE_S, "nom": FIRST_S if g.get("first") else TURN_S, "cnt": COUNTER_S}.get(g["phase"])
         g["deadline"] = time.time() + secs if secs else None
     if secs: asyncio.create_task(_timer(g, bot, tok, secs))
 
@@ -256,7 +264,11 @@ async def _timer(g, bot, tok, secs):
         if g["ver"] != tok: return
         if g["phase"] == "invite":
             g["phase"] = "done"; g["result"] = dict(abort="Challenge expired.")
-        else: timeout(g)
+        else:
+            i = g["turn"] if g["phase"] == "nom" else 1 - g["holder"]
+            st = g.setdefault("strikes", [0, 0]); st[i] += 1; nm = esc(g["ps"][i]["name"])
+            if st[i] >= 3: abort(g, f"{g['ps'][i]['name']} was inactive. Game ended.")
+            else: g["log"].append(f"⏰ {nm} ran out of time ({st[i]}/3) — still waiting for the button")
     await refresh(g, bot)
 
 def _ctx(bot):
