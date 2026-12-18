@@ -490,8 +490,7 @@ def setup_miniapp(flask_app, token, database_url):
     except Exception as e:
         print(f"uno init error: {e}")
     try:
-        import pvp, miniapp as _self3
-        pvp.register_web(flask_app, guard, _self3)
+        pass  # pvp removed
     except Exception as e:
         print(f"pvp web init error: {e}")
 
