@@ -80,25 +80,23 @@ def batting_sort(items):
     return sorted(items, key=lambda x: (ROLE_ORDER[x[1]["r"]] if x[1]["r"] != "WK" else 1, -x[1]["o"]))
 
 
-def best_xi(items, fmt):
-    """items: [(card_id, card)] owned. Returns list of (id, card) in batting order or None."""
-    pool = sorted([x for x in items if x[1]["f"] == fmt], key=lambda x: -x[1]["o"])
-    seen, uniq = set(), []
-    for x in pool:  # one copy per player
-        if x[1]["k"] not in seen: seen.add(x[1]["k"]); uniq.append(x)
-    if len(uniq) < 11: return None
-    chosen = []
-    def take(role, n):
-        for x in uniq:
-            if n == 0: break
-            if x[1]["r"] == role and x not in chosen: chosen.append(x); n -= 1
-    take("WK", 1); take("BAT", 3); take("BWL", 4)
-    for x in uniq:
-        if len(chosen) >= 11: break
-        if x not in chosen: chosen.append(x)
-    chosen = chosen[:11]
-    if validate_xi([c for _, c in chosen]): return None
-    return batting_sort(chosen)
+MIN_CARDS = 11
+MIN_WK = 1
+
+
+def plan_release(all_items, cand_ids):
+    """all_items: [(card_id, card)] a user owns. Returns (allowed_ids, reason_if_none).
+    Never lets the user go below 11 cards or below 1 WK. Lowest OVR is released first."""
+    remaining = {i: c for i, c in all_items}
+    allowed, reason = [], ""
+    for i in sorted([x for x in cand_ids if x in remaining], key=lambda x: (remaining[x]["o"], x)):
+        if len(remaining) <= MIN_CARDS:
+            reason = f"You must keep at least {MIN_CARDS} cards."; continue
+        c = remaining[i]
+        if c["r"] == "WK" and sum(1 for x in remaining.values() if x["r"] == "WK") <= MIN_WK:
+            reason = "You must keep at least 1 WK."; continue
+        del remaining[i]; allowed.append(i)
+    return allowed, ("" if allowed else (reason or "Nothing to release."))
 
 
 def team_ovr(cards): return round(sum(c["o"] for c in cards) / len(cards)) if cards else 0

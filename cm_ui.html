@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>CL Cricket Manager</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#070b1f;--line:#2a3a8a;--gold:#ffc83d;--gold2:#ff9d00;--txt:#f4f6ff;--mut:#8f9bd1;--ok:#43d17a;--bad:#ff5d6c;--card:#0f1850;
+--Common:#9aa3b8;--Rare:#3b82f6;--Epic:#a855f7;--Legendary:#f5c542;--Mythic:#ef4444}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,"Segoe UI",Roboto,sans-serif}
+body{min-height:100vh;background:radial-gradient(1200px 500px at 50% -10%,#1b2a7a 0%,transparent 60%),var(--bg);padding:14px 14px 92px}
+button{font-family:inherit;cursor:pointer}
+.top{display:flex;justify-content:space-between;align-items:center;margin:4px 0 14px}
+.top h1{font-size:19px;margin:0}.top .bal{color:var(--gold);font-weight:800}
+.sec{margin:16px 0 8px;font-size:12px;color:var(--mut);letter-spacing:.08em;text-transform:uppercase}
+.box{background:linear-gradient(160deg,#142066,#0c1342);border:1px solid var(--line);border-radius:16px;padding:14px}
+.btn{border:0;border-radius:12px;padding:12px 14px;font-weight:800;font-size:14px;color:#1a1200;background:linear-gradient(145deg,var(--gold),var(--gold2));width:100%}
+.btn.ghost{background:#0b1240;color:var(--txt);border:1px solid var(--line)}
+.btn.bad{background:#3a1220;color:#ffb3bc;border:1px solid #7a2a3a}
+.btn[disabled]{opacity:.45}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.mis{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #1d2a70}.mis:last-child{border:0}
+.mis .t{flex:1;font-size:14px}.chip{padding:6px 11px;border-radius:999px;border:1px solid var(--line);background:#0b1240;color:var(--mut);font-size:12px;font-weight:700}
+.chip.on{background:var(--gold);color:#1a1200;border-color:var(--gold)}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:8px}.chips::-webkit-scrollbar{display:none}
+.cr{display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:8px;border-radius:14px;background:var(--card);border:1px solid #223088;border-left:5px solid var(--rc,#888)}
+.cr .o{font-size:22px;font-weight:900;min-width:38px;text-align:center;color:var(--rc)}
+.cr .m{flex:1;min-width:0}.cr .n{font-weight:800;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr .s{color:var(--mut);font-size:12px;margin-top:2px}
+.tag{font-size:10px;font-weight:800;padding:2px 6px;border-radius:6px;background:#1d2a70;color:var(--gold);margin-left:4px}
+.mini{width:34px;height:34px;border-radius:9px;border:1px solid var(--line);background:#0b1240;color:var(--txt);font-weight:800;font-size:13px;padding:0}
+.mini.on{background:var(--gold);color:#1a1200}.mini[disabled]{opacity:.3}
+.empty{border:2px dashed #2a3a8a;color:var(--mut);justify-content:center;border-left-width:2px;cursor:pointer}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#080e2ae6;backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 4px calc(8px + env(safe-area-inset-bottom))}
+nav button{flex:1;background:none;border:0;color:var(--mut);font-weight:700;font-size:11px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px}
+nav button i{font-style:normal;font-size:21px}nav button.on{color:var(--gold)}
+.sheet{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;z-index:20}
+.sheet>div{width:100%;max-height:86vh;overflow:auto;background:#0b1240;border-top:1px solid var(--line);border-radius:22px 22px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom))}
+.big{font-size:44px;font-weight:900;line-height:1}
+.bar{height:8px;border-radius:6px;background:#16226a;overflow:hidden;margin:4px 0 10px}.bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--gold2),var(--gold))}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111a55;border:1px solid var(--line);padding:10px 16px;border-radius:12px;font-size:13px;z-index:30;max-width:90%}
+.note{color:var(--mut);font-size:12px;line-height:1.5}.ok{color:var(--ok)}.bd{color:var(--bad)}
+.hide{display:none!important}
+</style></head><body>
+<div class="top"><h1>🏏 Cricket Manager</h1><div class="bal" id="bal"></div></div>
+<div id="app"><p class="note">Loading…</p></div>
+<nav id="nav" class="hide">
+<button data-t="missions"><i>📋</i>Missions</button>
+<button data-t="cards"><i>🃏</i>Cards</button>
+<button data-t="squad"><i>🏏</i>Squad</button>
+<button data-t="more"><i>📚</i>More</button>
+</nav>
+<div id="sheet"></div><div id="toast" class="toast hide"></div>
+<script>
+const tg=window.Telegram&&window.Telegram.WebApp; try{tg&&(tg.ready(),tg.expand())}catch(e){}
+const $=s=>document.querySelector(s), esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmtN=n=>Number(n||0).toLocaleString("en-US");
+const EM={Common:"⚪",Rare:"🔵",Epic:"🟣",Legendary:"🟡",Mythic:"🔴"};
+let S=null,CARDS=[],TAB="missions",FILT={rar:"",fmt:""},FMT="IPL",WORK={},LOADED={};
+async function api(p,body){
+  try{const r=await fetch("/api/cm/"+p,{method:body?"POST":"GET",headers:{"X-Init-Data":(tg&&tg.initData)||"","Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({error:"Network error"})); if(!r.ok&&!j.error)j.error="Error "+r.status; return j;}catch(e){return {error:"Network error"}}
+}
+function toast(t){const e=$("#toast");e.textContent=t;e.classList.remove("hide");clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.add("hide"),2600)}
+function sheet(html){const s=$("#sheet");s.innerHTML='<div class="sheet" onclick="if(event.target===this)closeSheet()"><div>'+html+'</div></div>'}
+function closeSheet(){$("#sheet").innerHTML=""}
+const rc=r=>"style=\"--rc:var(--"+r+")\"";
+function cardRow(c,extra,click){return '<div class="cr" '+rc(c.rar)+(click?' onclick="'+click+'"':'')+'><div class="o">'+c.o+'</div><div class="m"><div class="n">'+EM[c.rar]+' '+esc(c.n)+(c.inxi?'<span class="tag">XI</span>':'')+(c.locked?'<span class="tag">🔒</span>':'')+'</div><div class="s">'+c.f+' · '+c.r+(c.c?' · '+esc(c.c):'')+'</div></div>'+(extra||'')+'</div>'}
+function cardDetail(c){const st=c.st||{};let l=[];if(st.m)l.push("Matches "+st.m);if(c.r!=="BWL"&&st.r)l.push("Runs "+st.r+" · Avg "+st.a+" · SR "+st.sr);if((c.r==="BWL"||c.r==="AR")&&st.w)l.push("Wkts "+st.w+" · Econ "+st.e);
+return '<div class="note" style="color:var(--'+c.rar+')">'+EM[c.rar]+' '+c.rar.toUpperCase()+' · '+c.f+'</div><div style="font-size:22px;font-weight:900;margin:4px 0">'+esc(c.n)+'</div><div class="row" style="align-items:center"><div class="big" style="color:var(--'+c.rar+');flex:0 0 auto">'+c.o+'</div><div class="note">OVR · '+c.r+'<br>'+esc([c.c,c.t].filter(Boolean).join(" · "))+'</div></div><p class="note">'+l.join("<br>")+'</p>'}
+async function refresh(){S=await api("state"); if(S.error){$("#app").innerHTML='<div class="box"><b>'+esc(S.error)+'</b></div>';return false} $("#bal").textContent="💰 "+fmtN(S.balance);return true}
+async function loadCards(){const r=await api("cards"); CARDS=r.cards||[]}
+// ---------- tabs ----------
+function go(t){TAB=t;document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));({missions,cards,squad,more})[t]()}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>go(b.dataset.t));
+// ---------- missions ----------
+function missions(){
+  const m=S.missions,n=[m.spin,m.claim,m.match,m.game].filter(Boolean).length,t=b=>b?"✅":"⬜";
+  let h="";
+  if(!S.starter){h+='<div class="box"><b>🎁 Starter Pack</b><p class="note">11 free cards: 4 BAT · 1 WK · 3 AR · 3 BWL. One time only. Pick a format.</p><div class="row">'+S.formats.map(f=>'<button class="btn" onclick="starter(\''+f+'\')">'+f+'</button>').join("")+'</div></div>'}
+  h+='<div class="sec">Daily missions · resets in '+esc(S.reset)+'</div><div class="box">'
+   +'<div class="mis"><span>'+t(m.spin)+'</span><div class="t">Spin <span class="note">/spin</span></div></div>'
+   +'<div class="mis"><span>'+t(m.claim)+'</span><div class="t">Claim daily reward <span class="note">/claim</span></div></div>'
+   +'<div class="mis"><span>'+t(m.match)+'</span><div class="t">Finish a 1v1 cricket match <span class="note">/CLcricket</span></div></div>'
+   +'<div class="mis"><span>'+t(m.game)+'</span><div class="t">Play '+esc(S.game_label)+'</div></div>'
+   +'<div class="note" style="margin-top:8px">Progress '+n+'/4</div>';
+  if(m.got)h+='<p class="ok">🎁 Today\'s card claimed</p>';
+  else if(n===4)h+='<button class="btn" style="margin-top:8px" onclick="claimCard()">🎁 Claim Card</button>';
+  else h+='<p class="note">Complete all 4 to win 1 card.</p>';
+  $("#app").innerHTML=h+'</div>';
+}
+async function starter(f){
+  sheet('<b>🎁 Open Starter Pack · '+f+'?</b><p class="note">One time only. You get 11 '+f+' cards.</p><div class="row"><button class="btn ghost" onclick="closeSheet()">Cancel</button><button class="btn" onclick="doStarter(\''+f+'\')">Open</button></div>')}
+async function doStarter(f){closeSheet();const r=await api("starter",{fmt:f});if(r.error)return toast(r.error);
+  await Promise.all([refresh(),loadCards()]);
+  sheet('<b>🎁 Your Starter Pack</b><div style="margin-top:10px">'+r.cards.map(c=>cardRow(c)).join("")+'</div><button class="btn" onclick="closeSheet();go(\'squad\')">Build my XI</button>');missions()}
+async function claimCard(){const r=await api("claimcard",{});if(r.error){toast(r.error);await refresh();return missions()}
+  await Promise.all([refresh(),loadCards()]);missions();showNew(r.card)}
+function showNew(c){sheet('<b>🎁 New card!</b><div style="margin:10px 0">'+cardDetail(c)+'</div><p class="note">Retain keeps it in your team cards. Release sells it for credits.</p><div class="row"><button class="btn" onclick="closeSheet()">✅ Retain</button><button class="btn bad" onclick="confirmRel(['+c.id+'],'+c.rel+')">🗑 Release +'+fmtN(c.rel)+'</button></div>')}
+function confirmRel(ids,val){sheet('<b>🗑 Release?</b><p class="note">You get '+fmtN(val)+' credits. You always keep at least 11 cards and 1 WK.</p><div class="row"><button class="btn ghost" onclick="closeSheet()">Cancel</button><button class="btn bad" onclick="doRel(['+ids.join(",")+'])">Confirm</button></div>')}
+async function doRel(ids){closeSheet();const r=await api("release",{ids});if(r.error)return toast(r.error);toast("Released · +"+fmtN(r.credits)+" credits");await Promise.all([refresh(),loadCards()]);go(TAB)}
+// ---------- cards ----------
+function cards(){
+  const rs=["","Mythic","Legendary","Epic","Rare","Common"],fs=["","IPL","T20I","ODI","TEST"];
+  let h='<div class="chips">'+rs.map(r=>'<button class="chip '+(FILT.rar===r?'on':'')+'" onclick="FILT.rar=\''+r+'\';cards()">'+(r?EM[r]+" "+r:"All")+'</button>').join("")+'</div>'
+   +'<div class="chips">'+fs.map(f=>'<button class="chip '+(FILT.fmt===f?'on':'')+'" onclick="FILT.fmt=\''+f+'\';cards()">'+(f||"All formats")+'</button>').join("")+'</div>';
+  const list=CARDS.filter(c=>(!FILT.rar||c.rar===FILT.rar)&&(!FILT.fmt||c.f===FILT.fmt));
+  h+='<div class="note" style="margin-bottom:8px">'+list.length+' cards</div>';
+  h+=list.length?list.map(c=>cardRow(c,'','openCard('+c.id+')')).join(""):'<div class="box note">No cards here yet. Open your Starter Pack and finish missions.</div>';
+  $("#app").innerHTML=h;
+}
+function openCard(id){const c=CARDS.find(x=>x.id===id);if(!c)return;
+  sheet(cardDetail(c)+'<p class="note">Release value: <b>'+fmtN(c.rel)+'</b> credits'+(c.inxi?'<br>⭐ In your XI: change the XI to release it.':'')+'</p><div class="row"><button class="btn ghost" onclick="lock('+c.id+','+(!c.locked)+')">'+(c.locked?'🔓 Unlock':'🔒 Lock (retain)')+'</button><button class="btn bad" '+((c.inxi||c.locked)?'disabled':'')+' onclick="confirmRel(['+c.id+'],'+c.rel+')">🗑 Release</button></div><button class="btn ghost" style="margin-top:8px" onclick="closeSheet()">Close</button>')}
+async function lock(id,v){closeSheet();const r=await api("lock",{id,locked:v});if(r.error)return toast(r.error);await loadCards();toast(v?"Locked":"Unlocked");cards()}
+// ---------- squad ----------
+function W(){return WORK[FMT]||(WORK[FMT]={ids:[],cap:null,vice:null,dirty:false})}
+async function squad(){
+  if(!LOADED[FMT]){const r=await api("squad?fmt="+FMT);if(!r.error){const w=W();w.ids=r.ids||[];w.cap=r.captain;w.vice=r.vice;LOADED[FMT]=true}}
+  drawSquad()}
+function byId(id){return CARDS.find(c=>c.id===id)}
+function status(){const w=W(),cs=w.ids.map(byId).filter(Boolean),p=[];
+  if(cs.length!==11)p.push("Pick "+(11-cs.length)+" more player"+(11-cs.length===1?"":"s"));
+  if(!cs.some(c=>c.r==="WK"))p.push("Need at least 1 WK");
+  if(cs.filter(c=>c.r==="BWL"||c.r==="AR").length<5)p.push("Need at least 5 bowling options (BWL/AR)");
+  if(!w.cap)p.push("Choose a captain (C)");
+  if(!w.vice)p.push("Choose a vice-captain (VC)");
+  return {cs,problems:p,ovr:cs.length?Math.round(cs.reduce((a,c)=>a+c.o,0)/cs.length):0}}
+function drawSquad(){
+  const w=W(),st=status();
+  let h='<div class="chips">'+S.formats.map(f=>'<button class="chip '+(FMT===f?'on':'')+'" onclick="FMT=\''+f+'\';squad()">'+f+'</button>').join("")+'</div>';
+  h+='<div class="row" style="margin-bottom:8px"><div class="box"><div class="note">Team OVR</div><div style="font-size:26px;font-weight:900;color:var(--gold)">'+(st.ovr||"-")+'</div></div><div class="box"><div class="note">Players</div><div style="font-size:26px;font-weight:900">'+w.ids.length+'/11</div></div></div>';
+  h+='<div class="note" style="margin-bottom:8px">Batting order = list order. Tap ▲ ▼ to move, C = captain, VC = vice-captain.</div>';
+  for(let i=0;i<11;i++){const c=byId(w.ids[i]);
+    if(!c){h+='<div class="cr empty" onclick="pick()">＋ Add player '+(i+1)+'</div>';continue}
+    h+=cardRow(c,'<div style="display:flex;gap:4px;align-items:center"><button class="mini" '+(i===0?'disabled':'')+' onclick="mv('+i+',-1)">▲</button><button class="mini" '+(i===w.ids.length-1?'disabled':'')+' onclick="mv('+i+',1)">▼</button><button class="mini '+(w.cap===c.id?'on':'')+'" onclick="setCap('+c.id+',true)">C</button><button class="mini '+(w.vice===c.id?'on':'')+'" onclick="setCap('+c.id+',false)">VC</button><button class="mini" onclick="rm('+i+')">✕</button></div>');}
+  h+=st.problems.length?'<div class="box note bd">'+st.problems.map(esc).join("<br>")+'</div>':'<div class="box ok">✅ XI is valid</div>';
+  h+='<div class="row" style="margin-top:10px"><button class="btn ghost" onclick="clearXI()">Clear</button><button class="btn" '+(st.problems.length?'disabled':'')+' onclick="saveXI()">💾 Save XI</button></div>';
+  $("#app").innerHTML=h}
+function pick(){const w=W(),used=new Set(w.ids.map(byId).filter(Boolean).map(c=>c.k));
+  const av=CARDS.filter(c=>c.f===FMT&&!w.ids.includes(c.id)&&!used.has(c.k));
+  sheet('<b>Add a '+FMT+' player</b><div style="margin-top:10px">'+(av.length?av.map(c=>cardRow(c,'','add('+c.id+')')).join(""):'<p class="note">No more '+FMT+' cards available. Get more from missions.</p>')+'</div><button class="btn ghost" onclick="closeSheet()">Close</button>')}
+function add(id){const w=W();if(w.ids.length<11){w.ids.push(id);w.dirty=true}closeSheet();drawSquad()}
+function mv(i,d){const w=W(),j=i+d;if(j<0||j>=w.ids.length)return;[w.ids[i],w.ids[j]]=[w.ids[j],w.ids[i]];w.dirty=true;drawSquad()}
+function rm(i){const w=W(),id=w.ids[i];w.ids.splice(i,1);if(w.cap===id)w.cap=null;if(w.vice===id)w.vice=null;w.dirty=true;drawSquad()}
+function setCap(id,isCap){const w=W();if(isCap){w.cap=id;if(w.vice===id)w.vice=null}else{w.vice=id;if(w.cap===id)w.cap=null}w.dirty=true;drawSquad()}
+function clearXI(){const w=W();w.ids=[];w.cap=w.vice=null;w.dirty=true;drawSquad()}
+async function saveXI(){const w=W(),r=await api("squad_save",{fmt:FMT,ids:w.ids,captain:w.cap,vice:w.vice});if(r.error)return toast(r.error);w.dirty=false;await loadCards();toast("✅ "+FMT+" XI saved");drawSquad()}
+// ---------- more ----------
+async function more(){
+  const r=await api("collection");let h='<div class="sec">Collection · '+(r.owned||0)+' cards</div><div class="box">';
+  (r.formats||[]).forEach(x=>h+='<div class="row" style="justify-content:space-between"><b>'+x.f+'</b><span class="note">'+x.have+'/'+x.total+'</span></div><div class="bar"><i style="width:'+(x.total?x.have*100/x.total:0)+'%"></i></div>');
+  (r.rarities||[]).forEach(x=>h+='<div class="row" style="justify-content:space-between"><b style="color:var(--'+x.rar+')">'+EM[x.rar]+' '+x.rar+'</b><span class="note">'+x.have+'/'+x.total+'</span></div><div class="bar"><i style="width:'+(x.total?x.have*100/x.total:0)+'%"></i></div>');
+  h+='</div><div class="sec">Rules</div><div class="box note">Release value: ⚪ 1,000 · 🔵 1,500 · 🟣 2,000 · 🟡 5,000 · 🔴 20,000<br>You always keep at least 11 cards and 1 WK.<br>XI and locked cards cannot be released.<br>Daily mission card: 4 missions, resets at 12:00 AM IST.</div>'
+   +'<button class="btn ghost" style="margin-top:12px" onclick="location.href=\'/app\'">Open full CL app</button>';
+  $("#app").innerHTML=h}
+(async function init(){
+  if(!tg||!tg.initData){$("#app").innerHTML='<div class="box">📱 Please open this from the CL Bot in Telegram.</div>';return}
+  if(!(await refresh()))return;await loadCards();
+  const q=new URLSearchParams(location.search).get("tab"),sp=(tg.initDataUnsafe&&tg.initDataUnsafe.start_param)||"";
+  $("#nav").classList.remove("hide");go(q==="squad"||sp==="cmsquad"?"squad":"missions")})();
+</script></body></html>

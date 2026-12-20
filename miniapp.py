@@ -490,9 +490,10 @@ def setup_miniapp(flask_app, token, database_url):
     except Exception as e:
         print(f"uno init error: {e}")
     try:
-        pass  # pvp removed
+        import cm_web, miniapp as _self3
+        cm_web.register(flask_app, guard, _self3)
     except Exception as e:
-        print(f"pvp web init error: {e}")
+        print(f"cricket manager web init error: {e}")
 
 def make_app_command():
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
