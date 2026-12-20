@@ -4,7 +4,7 @@ import asyncpg
 import os
 from datetime import datetime
 
-DATABASE_URL = "postgresql://fantasy_user:R8gn40MjuTwC0hfEuGOkCrOVSmja6G5k@dpg-d8ejhocm0tmc73etsa80-a/fantasy_bot"
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
 
 conn = None
 
