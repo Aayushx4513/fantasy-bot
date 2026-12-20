@@ -1,0 +1,43 @@
+"""Builds cm_catalog.json (one card per player per format) from player ratings.
+Run: python3 cm_build_catalog.py pvp_players.json"""
+import json, sys
+FMTS = ["IPL", "T20I", "ODI", "TEST"]
+BANDS = [("Mythic", 99, 96, .02), ("Legendary", 95, 90, .06),
+         ("Epic", 89, 80, .17), ("Rare", 79, 70, .30), ("Common", 69, 50, None)]
+
+def raw(p):
+    r = p["r"]
+    if r == "BOWL": return p["bowl"], p["bat"]
+    if r == "AR": return (p["bat"] + p["bowl"]) / 2, p["bat"] + p["bowl"]
+    return p["bat"], p["bowl"] * 0.1
+
+def build(src):
+    cards = []
+    cuts = [.02, .08, .25, .55, 1.01]
+    for f in FMTS:
+        for role in ("BAT", "BOWL", "AR", "WK"):
+            ps = sorted([p for p in src[f] if p["r"] == role],
+                        key=lambda p: (raw(p)[0], raw(p)[1], p["st"].get("r", 0) + 20 * p["st"].get("w", 0)), reverse=True)
+            n = len(ps)
+            band_of = [next(b for b, c in enumerate(cuts) if (i + .5) / n < c) for i in range(n)]
+            for i, p in enumerate(ps):
+                b = band_of[i]
+                members = [j for j in range(n) if band_of[j] == b]
+                pos = members.index(i)
+                _, hi, lo, _ = BANDS[b]
+                ovr = round(hi - (hi - lo) * pos / max(1, len(members) - 1)) if len(members) > 1 else round((hi + lo) / 2 + (hi - lo) / 4)
+                st = p["st"]
+                cards.append({"k": f"{p['id']}-{f}", "n": p["n"], "f": f,
+                              "r": "BWL" if role == "BOWL" else role, "o": ovr,
+                              "c": p.get("c", ""), "t": p.get("t", ""),
+                              "st": {"m": st.get("m", 0), "r": st.get("r", 0), "a": st.get("a", 0),
+                                     "sr": st.get("sr", 0), "w": st.get("w", 0), "e": st.get("e", 0)}})
+    cards.sort(key=lambda c: (FMTS.index(c["f"]), -c["o"]))
+    return cards
+
+if __name__ == "__main__":
+    src = json.load(open(sys.argv[1]))
+    cards = build(src)
+    json.dump(cards, open("cm_catalog.json", "w"), separators=(",", ":"), ensure_ascii=False)
+    import collections
+    print(len(cards), collections.Counter(c["o"] // 10 for c in cards))

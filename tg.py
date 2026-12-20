@@ -172,6 +172,15 @@ async def get_db():
         )
     return await db_pool.acquire(timeout=10)
 
+def cm_mark(uid, kind, game=None):
+    """CL Cricket Manager mission hook (never breaks a game)."""
+    try:
+        import cm_cmds
+        asyncio.ensure_future(cm_cmds.mark(uid, kind, game))
+    except Exception as _e:
+        print(f"cm_mark error: {_e}")
+
+
 async def close_db(db):
     """Release connection back to pool"""
     global db_pool
@@ -2733,6 +2742,7 @@ async def mine_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"💎 Won: {win_amount:,}\n"
             f"💳 New balance: {new_balance:,}"
         )
+        cm_mark(user_id, 'game', 'mines')
         del active_mines[game_id]
         del mines_owner[game_id]
         return
@@ -2786,6 +2796,7 @@ async def mine_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"Use /mines to play again!",
             reply_markup=InlineKeyboardMarkup(keyboard)
         )
+        cm_mark(user_id, 'game', 'mines')
         game['game_over'] = True
         return
 
@@ -2843,6 +2854,7 @@ async def mine_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"All safe tiles revealed!",
             reply_markup=InlineKeyboardMarkup(keyboard)
         )
+        cm_mark(user_id, 'game', 'mines')
         del active_mines[game_id]
         del mines_owner[game_id]
         return
@@ -3870,6 +3882,7 @@ async def cricket_bowl_callback(update: Update, context: ContextTypes.DEFAULT_TY
             summary += f"<b>🪙 Prize: {game.bet * 2:,}</b>"
         await query.edit_message_text(summary, parse_mode="HTML")
         if game_id in cricket_games:
+            cm_mark(game.player1_id, 'match'); cm_mark(getattr(game, 'player2_id', None), 'match')
             del cricket_games[game_id]
         return
 
@@ -3924,6 +3937,7 @@ async def cricket_bowl_callback(update: Update, context: ContextTypes.DEFAULT_TY
 
         await query.edit_message_text(summary, parse_mode="HTML")
         if game_id in cricket_games:
+            cm_mark(game.player1_id, 'match'); cm_mark(getattr(game, 'player2_id', None), 'match')
             del cricket_games[game_id]
         return
 
@@ -4492,6 +4506,7 @@ async def ttt_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"🎯 TIC TAC TOE\n\n❌ {game.player1_name} vs ⭕ {game.player2_name}\n\n{result_text}",
                 reply_markup=game.get_keyboard()
             )
+            cm_mark(game.player1_id, 'game', 'ttt'); cm_mark(game.player2_id, 'game', 'ttt')
             del ttt_games[game_id]
             return
 
@@ -4506,6 +4521,7 @@ async def ttt_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"🎯 TIC TAC TOE\n\n❌ {game.player1_name} vs ⭕ {game.player2_name}\n\n🤝 DRAW 🤝",
                 reply_markup=game.get_keyboard()
             )
+            cm_mark(game.player1_id, 'game', 'ttt'); cm_mark(game.player2_id, 'game', 'ttt')
             del ttt_games[game_id]
             return
 
@@ -4710,6 +4726,7 @@ async def rps_move_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await close_db(db)
             result_text += f"\n\n🪙 Money returned: {game.bet:,} each"
         await query.edit_message_text(f"✊ RPS\n\n{result_text}")
+        cm_mark(game.player1_id, 'game', 'rps'); cm_mark(game.player2_id, 'game', 'rps')
         del rps_games[game_id]
 
 async def rps_none_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -8244,6 +8261,7 @@ async def tower_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     f"💡 /tower to play again!",
                     parse_mode="Markdown"
                 )
+                cm_mark(user_id, 'game', 'tower')
                 del tower_games[user_id]
                 return
             else:
@@ -8280,6 +8298,7 @@ async def tower_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         f"👑 YOU ARE THE TOWER MASTER!",
                         parse_mode="Markdown"
                     )
+                    cm_mark(user_id, 'game', 'tower')
                     del tower_games[user_id]
                     return
                 
@@ -8308,6 +8327,7 @@ async def tower_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     f"💡 /tower to try again!",
                     parse_mode="Markdown"
                 )
+                cm_mark(user_id, 'game', 'tower')
                 del tower_games[user_id]
                 return
         else:
@@ -13218,6 +13238,7 @@ async def main():
     from ludo import make_ludo_command; app.add_handler(CommandHandler("ludo", make_ludo_command()))
     from uno import make_uno_command; app.add_handler(CommandHandler("uno", make_uno_command()))
     pass  # pvp removed
+    from cm_cmds import register as _cm_register; _cm_register(app, get_db, close_db)
     app.add_handler(MessageHandler(filters.VIDEO | filters.ANIMATION, get_file_id_reply), group=9)
     from mycard import make_mycard
     app.add_handler(CommandHandler("mycard", make_mycard(get_db, close_db)))
