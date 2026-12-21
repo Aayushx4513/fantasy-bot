@@ -18,6 +18,7 @@ M.DDL.extend([
     """CREATE TABLE IF NOT EXISTS cm_tours (id SERIAL PRIMARY KEY, chat_id BIGINT NOT NULL, fmt TEXT NOT NULL,
        status TEXT NOT NULL DEFAULT 'open', stage TEXT NOT NULL DEFAULT 'league', creator BIGINT,
        max_players INT NOT NULL DEFAULT 8, reg_msg BIGINT, next_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW())""",
+    "ALTER TABLE cm_tours ADD COLUMN IF NOT EXISTS host_name TEXT",
     """CREATE TABLE IF NOT EXISTS cm_tour_players (tour_id INT NOT NULL, user_id BIGINT NOT NULL, name TEXT,
        xi TEXT NOT NULL, PRIMARY KEY (tour_id, user_id))""",
     """CREATE TABLE IF NOT EXISTS cm_tour_matches (id SERIAL PRIMARY KEY, tour_id INT NOT NULL, seq INT NOT NULL,
@@ -65,28 +66,36 @@ def _team(name, snap):
 
 
 # ---------------- rendering ----------------
-def _inn_line(res, i, names):
+def _ov(b): return f"{b // 6}.{b % 6}"
+
+
+def _inn_block(res, i, names):
     inn = res["innings"][i]
     team = names[res["first"] if i == 0 else 1 - res["first"]]
-    bats = sorted(inn["bat"], key=lambda x: -x["runs"])[:2]
-    bowl = sorted(inn["bowl"], key=lambda x: (-x["wk"], x["runs"]))[:1]
-    s = f"<b>{esc(team)}  {inn['runs']}/{inn['wkts']}</b> ({E.overs_str(inn['balls'])} ov)"
-    ex = [f"{esc(b['name'])} {b['runs']}({b['balls']})" for b in bats] + [f"{esc(b['name'])} {b['wk']}/{b['runs']}" for b in bowl]
-    return s + "\n   " + " · ".join(ex)
+    bats = sorted(inn["bat"], key=lambda x: (-x["runs"], x["balls"]))[:3]
+    bowl = sorted(inn["bowl"], key=lambda x: (-x["wk"], x["runs"]))[:3]
+    out = [f"<b>{esc(team)} — {inn['runs']}/{inn['wkts']} ({_ov(inn['balls'])} ov)</b>", "", "🏏 Top Batters:"]
+    for b in bats:
+        out.append(f"{esc(b['name'])} {b['runs']}{'' if b['out'] else '*'} ({b['balls']}b, {b['fours']}x4, {b['sixes']}x6)")
+    out += ["", "🎯 Top Bowlers:"]
+    for b in bowl:
+        out.append(f"{esc(b['name'])} {b['wk']}/{b['runs']} ({_ov(b['balls'])})")
+    return "\n".join(out)
 
 
-def render_match(res, names, label):
-    t = names[res["toss"]]
-    lines = [f"🏏 <b>{esc(label)}</b>", f"{esc(names[0])} vs {esc(names[1])} · {res['fmt']}",
-             f"🪙 {esc(t)} won the toss and chose to {'bat' if res['toss_bat'] else 'bowl'}", "",
-             _inn_line(res, 0, names), _inn_line(res, 1, names), ""]
-    w = res["winner"]
-    if w is None: lines.append("🤝 <b>Match tied</b>")
-    elif res["by"] == "super": lines.append(f"🏆 <b>{esc(names[w])} won the Super Over</b>")
-    else: lines.append(f"🏆 <b>{esc(names[w])} won by {res['margin']}</b>")
-    bb, bo = E.summary_best(res)
-    if bb and bo: lines.append(f"⭐ {esc(bb[0])} {bb[1]}({bb[2]}) · {esc(bo[0])} {bo[1]}/{bo[2]}")
-    return "\n".join(lines)
+LINE = "━━━━━━━━━━━━━━━━"
+
+
+def render_match(res, names, label, winner_banner=None):
+    w = res["winner"]; t = names[res["toss"]]
+    head = []
+    if winner_banner and w is not None: head += [f"🎉 <b>{esc(names[w])} WON!</b>", ""]
+    head += [f"🏆 <b>{esc(label)}</b> · {res['fmt']}", f"{esc(names[0])} vs {esc(names[1])}",
+             f"🪙 {esc(t)} won the toss and chose to {'bat' if res['toss_bat'] else 'bowl'}", "", LINE, ""]
+    if w is None: end = "🤝 <b>Match tied</b>"
+    elif res["by"] == "super": end = f"✅ <b>{esc(names[w])} won the Super Over</b>"
+    else: end = f"✅ <b>{esc(names[w])} won by {res['margin']}</b>"
+    return "\n".join(head) + _inn_block(res, 0, names) + f"\n\n{LINE}\n\n" + _inn_block(res, 1, names) + f"\n\n{LINE}\n\n{end}"
 
 
 def table_rows(players, matches):
@@ -122,6 +131,9 @@ def render_table(rows, title="📊 POINTS TABLE"):
 
 
 # ---------------- /challenge ----------------
+_toss = {}             # token -> pending toss choice
+
+
 async def challenge_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user; msg = update.message
     fmt = next((a.upper() for a in (context.args or []) if a.upper() in E.MATCH_FORMATS), None)
@@ -171,14 +183,41 @@ async def _challenge_cb(q, p):
     db = await M._db()
     try:
         sa, ea = await _snapshot(db, c["a"], c["fmt"]); sb, eb = await _snapshot(db, c["b"], c["fmt"])
+        na = await M.team_name(db, c["a"], c["an"]); nb = await M.team_name(db, c["b"], c["bn"])
     finally:
         await M._close_db(db)
     if ea or eb:
         await q.edit_message_text(f"❌ Match cancelled.\n{c['bn'] if eb else c['an']}: {eb or ea}"); return
-    await q.edit_message_text(f"🏏 {c['an']} vs {c['bn']} · {c['fmt']}\n🪙 Toss in progress...")
+    tw = random.randint(0, 1); names = [na, nb]
+    tok = secrets.token_hex(4)
+    _toss[tok] = {"c": c, "sa": sa, "sb": sb, "names": names, "tw": tw, "msg": q.message}
+    kb = Markup([[Btn("🏏 Bat", callback_data=f"cm|tc|{tok}|bat"), Btn("🎯 Bowl", callback_data=f"cm|tc|{tok}|bowl")]])
+    await q.edit_message_text(f"⚔️ {na} vs {nb} · {c['fmt']}\n\n🪙 {names[tw]} won the toss!\n{(c['an'], c['bn'])[tw]}, choose:", reply_markup=kb)
+    asyncio.get_running_loop().create_task(_toss_timeout(tok))
+
+
+async def _toss_timeout(tok):
+    await asyncio.sleep(60)
+    v = _toss.pop(tok, None)
+    if v:
+        try: await _run_challenge(v["msg"], v, True, auto=True)
+        except Exception as e: print(f"cm toss timeout error: {e}")
+
+
+async def _toss_cb(q, p):
+    v = _toss.get(p[2])
+    if not v: await q.answer("⌛ This toss is over.", show_alert=True); return
+    tw_uid = (v["c"]["a"], v["c"]["b"])[v["tw"]]
+    if q.from_user.id != tw_uid: await q.answer("❌ This button is not for you!", show_alert=True); return
+    _toss.pop(p[2], None); await q.answer()
+    await _run_challenge(q.message, v, p[3] == "bat")
+
+
+async def _run_challenge(msg, v, toss_bat, auto=False):
+    c = v["c"]; names = v["names"]
+    await msg.edit_text(f"🏏 {names[0]} vs {names[1]} · {c['fmt']}\n🪙 {names[v['tw']]} chose to {'bat' if toss_bat else 'bowl'}{' (auto)' if auto else ''}\n\n⏳ Match in progress...")
     await asyncio.sleep(2)
-    res = E.play(_team(c["an"], sa), _team(c["bn"], sb), c["fmt"], random, knockout=True)
-    names = [c["an"], c["bn"]]
+    res = E.play(_team(names[0], v["sa"]), _team(names[1], v["sb"]), c["fmt"], random, knockout=True, toss=v["tw"], toss_bat=toss_bat)
     db = await M._db()
     try:
         w = res["winner"]
@@ -186,7 +225,7 @@ async def _challenge_cb(q, p):
         await _stat(db, c["b"], c["bn"], "t" if w is None else "w" if w == 1 else "l")
     finally:
         await M._close_db(db)
-    await q.edit_message_text(render_match(res, names, "1v1 Challenge"), parse_mode="HTML")
+    await msg.edit_text(render_match(res, names, "1v1 Challenge", winner_banner=True), parse_mode="HTML")
 
 
 async def cmtop_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -210,9 +249,15 @@ async def _active(db, chat_id):
 async def _reg_text(db, t):
     ps = await db.fetch("SELECT name FROM cm_tour_players WHERE tour_id=$1 ORDER BY user_id", t["id"])
     names = "\n".join(f"{i}. {esc(p['name'])}" for i, p in enumerate(ps, 1)) or "No players yet"
-    return (f"🏆 <b>CL CRICKET TOURNAMENT</b> · {t['fmt']}\n━━━━━━━━━━━━━━━━\n"
+    return (f"🏆 <b>CL CRICKET TOURNAMENT</b> · {t['fmt']}\n{LINE}\n"
             f"Players {len(ps)}/{t['max_players']} (min {MIN_PLAYERS})\n{names}\n\n"
-            f"Each player uses their own saved {t['fmt']} XI.\nLeague → Qualifier 1 · Eliminator · Qualifier 2 → Final\n\nTap Join!")
+            f"Everyone plays with their own saved {t['fmt']} XI.\nLeague → Qualifier 1 · Eliminator · Qualifier 2 → Final\n"
+            f"All matches, tables and the winner are posted by the bot automatically.\n\n👑 Host: {esc(t['host_name'] or 'Admin')}\nTap Join!")
+
+
+def _reg_kb(tid):
+    return Markup([[Btn("✅ Join", callback_data=f"cm|tj|{tid}"), Btn("🚪 Leave", callback_data=f"cm|tl|{tid}")],
+                   [Btn("▶️ Start (host)", callback_data=f"cm|ts|{tid}"), Btn("❌ Cancel (host)", callback_data=f"cm|tx|{tid}")]])
 
 
 async def tournament_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -225,14 +270,13 @@ async def tournament_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mx = max(MIN_PLAYERS, min(MAX_PLAYERS, mx))
     db = await M._db()
     try:
-        if await _active(db, chat.id): await update.message.reply_text("⚠️ A tournament is already running in this group. /tourinfo"); return
-        tid = await db.fetchval("INSERT INTO cm_tours (chat_id, fmt, creator, max_players) VALUES ($1,$2,$3,$4) RETURNING id", chat.id, fmt, u.id, mx)
+        if await _active(db, chat.id): await update.message.reply_text("⚠️ A tournament is already running in this group."); return
+        tid = await db.fetchval("INSERT INTO cm_tours (chat_id, fmt, creator, max_players, host_name) VALUES ($1,$2,$3,$4,$5) RETURNING id", chat.id, fmt, u.id, mx, u.first_name)
         t = await db.fetchrow("SELECT * FROM cm_tours WHERE id=$1", tid)
         text = await _reg_text(db, t)
     finally:
         await M._close_db(db)
-    kb = Markup([[Btn("✅ Join", callback_data=f"cm|tj|{tid}")]])
-    m = await update.message.reply_text(text, parse_mode="HTML", reply_markup=kb)
+    m = await update.message.reply_text(text, parse_mode="HTML", reply_markup=_reg_kb(tid))
     db = await M._db()
     try: await db.execute("UPDATE cm_tours SET reg_msg=$1 WHERE id=$2", m.message_id, tid)
     finally: await M._close_db(db)
@@ -251,22 +295,24 @@ async def _join(uid, name, tid):
             n = await db.fetchval("SELECT COUNT(*) FROM cm_tour_players WHERE tour_id=$1", tid)
             had = await db.fetchval("SELECT 1 FROM cm_tour_players WHERE tour_id=$1 AND user_id=$2", tid, uid)
             if not had and n >= t["max_players"]: return False, "Tournament is full.", t
+            tname = await M.team_name(db, uid, name)
             await db.execute("INSERT INTO cm_tour_players (tour_id, user_id, name, xi) VALUES ($1,$2,$3,$4) "
-                             "ON CONFLICT (tour_id, user_id) DO UPDATE SET name=$3, xi=$4", tid, uid, name, json.dumps(snap))
+                             "ON CONFLICT (tour_id, user_id) DO UPDATE SET name=$3, xi=$4", tid, uid, tname, json.dumps(snap))
             return True, "✅ You joined!" if not had else "✅ XI updated.", t
     finally:
         await M._close_db(db)
 
 
-async def jointour_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    chat = update.effective_chat; u = update.effective_user
+async def _leave(uid, tid):
     db = await M._db()
-    try: t = await _active(db, chat.id)
-    finally: await M._close_db(db)
-    if not t or t["status"] != "open": await update.message.reply_text("❌ No tournament is open for joining here."); return
-    ok, text, t = await _join(u.id, u.first_name, t["id"])
-    await update.message.reply_text(("✅ " if ok else "❌ ") + text.lstrip("✅ "))
-    if ok: await _refresh_reg(context.bot, t)
+    try:
+        async with db.transaction():
+            t = await db.fetchrow("SELECT * FROM cm_tours WHERE id=$1 FOR UPDATE", tid)
+            if not t or t["status"] != "open": return False, "Registration is closed.", t
+            n = await db.fetchval("DELETE FROM cm_tour_players WHERE tour_id=$1 AND user_id=$2 RETURNING 1", tid, uid)
+            return (True, "🚪 You left the tournament.", t) if n else (False, "You have not joined.", t)
+    finally:
+        await M._close_db(db)
 
 
 async def _refresh_reg(bot, t):
@@ -276,36 +322,32 @@ async def _refresh_reg(bot, t):
         t2 = await db.fetchrow("SELECT * FROM cm_tours WHERE id=$1", t["id"]); text = await _reg_text(db, t2)
     finally:
         await M._close_db(db)
-    try: await bot.edit_message_text(text, chat_id=t["chat_id"], message_id=t["reg_msg"], parse_mode="HTML",
-                                     reply_markup=Markup([[Btn("✅ Join", callback_data=f"cm|tj|{t['id']}")]]))
+    try: await bot.edit_message_text(text, chat_id=t["chat_id"], message_id=t["reg_msg"],
+                                     parse_mode="HTML", reply_markup=_reg_kb(t["id"]))
     except Exception: pass
 
 
-async def starttour_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    chat = update.effective_chat; u = update.effective_user
-    if not await _is_admin(context, chat.id, u.id): await update.message.reply_text("❌ Only group admins can do this."); return
+async def _start(tid):
+    """Returns (ok, text). Creates the league fixtures and starts the runner for this tournament."""
     db = await M._db()
     try:
         async with db.transaction():
-            t = await db.fetchrow("SELECT * FROM cm_tours WHERE chat_id=$1 AND status='open' ORDER BY id DESC LIMIT 1 FOR UPDATE", chat.id)
-            if not t: await update.message.reply_text("❌ No open tournament. Use /tournament IPL 8"); return
-            ps = await db.fetch("SELECT user_id, name FROM cm_tour_players WHERE tour_id=$1", t["id"])
-            if len(ps) < MIN_PLAYERS: await update.message.reply_text(f"❌ Need at least {MIN_PLAYERS} players. Joined: {len(ps)}"); return
+            t = await db.fetchrow("SELECT * FROM cm_tours WHERE id=$1 FOR UPDATE", tid)
+            if not t or t["status"] != "open": return False, "This tournament is not open.", None
+            ps = await db.fetch("SELECT user_id, name FROM cm_tour_players WHERE tour_id=$1", tid)
+            if len(ps) < MIN_PLAYERS: return False, f"Need at least {MIN_PLAYERS} players. Joined: {len(ps)}", None
             ids = [p["user_id"] for p in ps]
             pairs = [(a, b) for i, a in enumerate(ids) for b in ids[i + 1:]]
             random.shuffle(pairs)
-            # avoid same player back to back where possible
-            seq = 0
-            for a, b in pairs:
-                seq += 1
+            for seq, (a, b) in enumerate(pairs, 1):
                 if random.random() < 0.5: a, b = b, a
-                await db.execute("INSERT INTO cm_tour_matches (tour_id, seq, stage, label, p1, p2) VALUES ($1,$2,'LEAGUE',$3,$4,$5)", t["id"], seq, f"Match {seq}", a, b)
-            await db.execute("UPDATE cm_tours SET status='running', stage='league', next_at=NOW() + INTERVAL '8 seconds' WHERE id=$1", t["id"])
+                await db.execute("INSERT INTO cm_tour_matches (tour_id, seq, stage, label, p1, p2) VALUES ($1,$2,'LEAGUE',$3,$4,$5)", tid, seq, f"League Match {seq}", a, b)
+            await db.execute("UPDATE cm_tours SET status='running', stage='league', next_at=NOW() + INTERVAL '8 seconds' WHERE id=$1", tid)
+            return True, (f"🏆 <b>TOURNAMENT STARTED</b> · {t['fmt']}\n{len(ps)} teams · {len(pairs)} league matches\n"
+                          "Then Qualifier 1, Eliminator, Qualifier 2 and the Final.\n"
+                          "The bot plays every match and posts the tables automatically. Good luck!"), t
     finally:
         await M._close_db(db)
-    await update.message.reply_text(
-        f"🏆 <b>TOURNAMENT STARTED</b> · {t['fmt']}\n{len(ps)} players · {len(pairs)} league matches\n"
-        f"Then Qualifier 1, Eliminator, Qualifier 2 and the Final.\nMatches are played automatically. Good luck!", parse_mode="HTML")
 
 
 async def canceltour_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -319,36 +361,6 @@ async def canceltour_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def _players(db, tid):
     return {p["user_id"]: p["name"] for p in await db.fetch("SELECT user_id, name FROM cm_tour_players WHERE tour_id=$1", tid)}
-
-
-async def tourtable_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    db = await M._db()
-    try:
-        t = await db.fetchrow("SELECT * FROM cm_tours WHERE chat_id=$1 AND status IN ('running','done') ORDER BY id DESC LIMIT 1", update.effective_chat.id)
-        if not t: await update.message.reply_text("📭 No tournament yet."); return
-        pl = await _players(db, t["id"])
-        ms = await db.fetch("SELECT p1,p2,winner,res FROM cm_tour_matches WHERE tour_id=$1 AND status='done' AND stage='LEAGUE'", t["id"])
-    finally:
-        await M._close_db(db)
-    await update.message.reply_text(render_table(table_rows(pl, ms), f"📊 POINTS TABLE · {t['fmt']}"), parse_mode="HTML")
-
-
-async def tourinfo_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    db = await M._db()
-    try:
-        t = await db.fetchrow("SELECT * FROM cm_tours WHERE chat_id=$1 ORDER BY id DESC LIMIT 1", update.effective_chat.id)
-        if not t: await update.message.reply_text("📭 No tournament yet."); return
-        pl = await _players(db, t["id"])
-        done = await db.fetchval("SELECT COUNT(*) FROM cm_tour_matches WHERE tour_id=$1 AND status='done'", t["id"])
-        nxt = await db.fetch("SELECT label,p1,p2 FROM cm_tour_matches WHERE tour_id=$1 AND status='scheduled' ORDER BY seq LIMIT 4", t["id"])
-        total = await db.fetchval("SELECT COUNT(*) FROM cm_tour_matches WHERE tour_id=$1", t["id"])
-    finally:
-        await M._close_db(db)
-    lines = [f"🏆 <b>Tournament · {t['fmt']}</b>", f"Status: {t['status']} · {t['stage']}", f"Players: {len(pl)}", f"Matches played: {done}/{total}"]
-    if nxt:
-        lines.append("\nUp next:")
-        lines += [f"• {esc(n['label'])}: {esc(pl.get(n['p1'], '?'))} vs {esc(pl.get(n['p2'], '?'))}" for n in nxt]
-    await update.message.reply_text("\n".join(lines), parse_mode="HTML")
 
 
 # ---------------- runner ----------------
@@ -369,7 +381,7 @@ async def _step(t):
         m = await db.fetchrow("SELECT * FROM cm_tour_matches WHERE tour_id=$1 AND status='scheduled' ORDER BY seq LIMIT 1", tid)
         if m:
             res, winner = await _play_match(db, t, m, pl)
-            await _say(t["chat_id"], render_match(res, [pl[m["p1"]], pl[m["p2"]]], f"{m['label']}" + (" · League" if m["stage"] == "LEAGUE" else "")))
+            await _say(t["chat_id"], render_match(res, [pl[m["p1"]], pl[m["p2"]]], m["label"]))
             if m["stage"] == "LEAGUE":
                 done = await db.fetchval("SELECT COUNT(*) FROM cm_tour_matches WHERE tour_id=$1 AND stage='LEAGUE' AND status='done'", tid)
                 left = await db.fetchval("SELECT COUNT(*) FROM cm_tour_matches WHERE tour_id=$1 AND stage='LEAGUE' AND status='scheduled'", tid)
@@ -410,7 +422,7 @@ async def _advance(db, t, pl):
         return
     q2 = ko.get("Q2")
     if "FINAL" not in ko and q1 and q2 and q2["status"] == "done":
-        await _mk_match(db, tid, "FINAL", "🏆 FINAL", q1["winner"], q2["winner"])
+        await _mk_match(db, tid, "FINAL", "FINAL", q1["winner"], q2["winner"])
         await db.execute(f"UPDATE cm_tours SET next_at={nxt} WHERE id=$1", tid)
         await _say(chat, f"🔥 <b>THE FINAL</b>\n{esc(pl[q1['winner']])} vs {esc(pl[q2['winner']])}")
         return
@@ -464,13 +476,38 @@ async def _runner():
 
 
 async def cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query; p = q.data.split("|")
+    q = update.callback_query; p = q.data.split("|"); uid = q.from_user.id
     try:
         if p[1] in ("ca", "cd"): await _challenge_cb(q, p)
+        elif p[1] == "tc": await _toss_cb(q, p)
         elif p[1] == "tj":
-            ok, text, t = await _join(q.from_user.id, q.from_user.first_name, int(p[2]))
+            ok, text, t = await _join(uid, q.from_user.first_name, int(p[2]))
             await q.answer(text, show_alert=not ok)
             if ok: await _refresh_reg(context.bot, t)
+        elif p[1] == "tl":
+            ok, text, t = await _leave(uid, int(p[2]))
+            await q.answer(text, show_alert=not ok)
+            if ok: await _refresh_reg(context.bot, t)
+        elif p[1] in ("ts", "tx"):
+            db = await M._db()
+            try: t = await db.fetchrow("SELECT * FROM cm_tours WHERE id=$1", int(p[2]))
+            finally: await M._close_db(db)
+            if not t: await q.answer("Tournament not found.", show_alert=True); return
+            if uid != t["creator"]: await q.answer("❌ Only the host can do this!", show_alert=True); return
+            if p[1] == "ts":
+                ok, text, t = await _start(int(p[2]))
+                if not ok: await q.answer("❌ " + text, show_alert=True); return
+                await q.answer("Started!")
+                try: await q.edit_message_reply_markup(None)
+                except Exception: pass
+                await _say(t["chat_id"], text)
+            else:
+                db = await M._db()
+                try: await db.execute("UPDATE cm_tours SET status='cancelled' WHERE id=$1 AND status IN ('open','running')", int(p[2]))
+                finally: await M._close_db(db)
+                await q.answer()
+                try: await q.edit_message_text("❌ Tournament cancelled by the host.")
+                except Exception: pass
     except Exception as e:
         print(f"cm tour callback error: {e}")
         try: await q.answer("⚠️ Something went wrong. Try again.", show_alert=True)
@@ -481,10 +518,9 @@ def register(app):
     global _app
     _app = app
     H = app.add_handler
-    for name, fn in [("challenge", challenge_cmd), ("tournament", tournament_cmd), ("jointour", jointour_cmd),
-                     ("starttour", starttour_cmd), ("canceltour", canceltour_cmd), ("tourtable", tourtable_cmd),
-                     ("tourinfo", tourinfo_cmd), ("cmtop", cmtop_cmd)]:
+    for name, fn in [("challenge", challenge_cmd), ("tournament", tournament_cmd),
+                     ("canceltour", canceltour_cmd), ("cmtop", cmtop_cmd)]:
         H(CommandHandler(name, fn))
-    H(CallbackQueryHandler(cb, pattern=r"^cm\|(ca|cd|tj)\|"))
+    H(CallbackQueryHandler(cb, pattern=r"^cm\|(ca|cd|tc|tj|tl|ts|tx)\|"))
     try: asyncio.get_running_loop().create_task(_runner())
     except RuntimeError as e: print(f"cm tour runner not started: {e}")

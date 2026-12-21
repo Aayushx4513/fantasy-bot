@@ -23,6 +23,7 @@ DDL = [
        card_id BIGINT NOT NULL, PRIMARY KEY (user_id, fmt, slot))""",
     """CREATE TABLE IF NOT EXISTS cm_xi_meta (user_id BIGINT NOT NULL, fmt TEXT NOT NULL,
        captain BIGINT, vice BIGINT, PRIMARY KEY (user_id, fmt))""",
+    "CREATE TABLE IF NOT EXISTS cm_teams (user_id BIGINT PRIMARY KEY, name TEXT NOT NULL)",
     """CREATE TABLE IF NOT EXISTS cm_missions (user_id BIGINT NOT NULL, day DATE NOT NULL,
        match_done BOOLEAN NOT NULL DEFAULT FALSE, game_done BOOLEAN NOT NULL DEFAULT FALSE,
        card_claimed BOOLEAN NOT NULL DEFAULT FALSE, PRIMARY KEY (user_id, day))""",
@@ -41,6 +42,18 @@ async def _db():
 
 
 def today(): return datetime.now(IST).date()
+
+
+async def team_name(db, uid, fallback="Player"):
+    n = await db.fetchval("SELECT name FROM cm_teams WHERE user_id=$1", uid)
+    return n or f"{fallback} XI"
+
+
+def clean_team_name(s):
+    import re
+    s = re.sub(r"[\x00-\x1f<>&\"]", "", str(s or "")).strip()
+    s = re.sub(r"\s+", " ", s)
+    return s if 2 <= len(s) <= 20 else None
 
 
 def reset_in():
@@ -103,7 +116,7 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/cm - open Cricket Manager app\n"
         "/challenge IPL - reply to a player to play 1v1\n"
         "/tournament IPL 8 - group tournament (admins)\n"
-        "/jointour · /tourtable · /tourinfo · /cmtop\n"
+        "/cmtop - top managers\n"
         "/app - full CL app")
 
 

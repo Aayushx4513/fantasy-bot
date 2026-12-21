@@ -56,7 +56,7 @@ const tg=window.Telegram&&window.Telegram.WebApp; try{tg&&(tg.ready(),tg.expand(
 const $=s=>document.querySelector(s), esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmtN=n=>Number(n||0).toLocaleString("en-US");
 const EM={Common:"⚪",Rare:"🔵",Epic:"🟣",Legendary:"🟡",Mythic:"🔴"};
-let S=null,CARDS=[],TAB="missions",FILT={rar:"",fmt:""},FMT="IPL",WORK={},LOADED={};
+let S=null,TEAMNAME="",CARDS=[],TAB="missions",FILT={rar:"",fmt:""},FMT="IPL",WORK={},LOADED={};
 async function api(p,body){
   try{const r=await fetch("/api/cm/"+p,{method:body?"POST":"GET",headers:{"X-Init-Data":(tg&&tg.initData)||"","Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
   const j=await r.json().catch(()=>({error:"Network error"})); if(!r.ok&&!j.error)j.error="Error "+r.status; return j;}catch(e){return {error:"Network error"}}
@@ -114,8 +114,9 @@ function openCard(id){const c=CARDS.find(x=>x.id===id);if(!c)return;
 // ---------- squad ----------
 function W(){return WORK[FMT]||(WORK[FMT]={ids:[],cap:null,vice:null,dirty:false})}
 async function squad(){
-  if(!LOADED[FMT]){const r=await api("squad?fmt="+FMT);if(!r.error){const w=W();w.ids=r.ids||[];w.cap=r.captain;w.vice=r.vice;LOADED[FMT]=true}}
+  if(!LOADED[FMT]){const r=await api("squad?fmt="+FMT);if(!r.error){const w=W();w.ids=r.ids||[];w.cap=r.captain;w.vice=r.vice;LOADED[FMT]=true;TEAMNAME=r.team_name||TEAMNAME}}
   drawSquad()}
+async function saveName(){const v=($("#tn").value||"").trim();const r=await api("teamname",{name:v});if(r.error)return toast(r.error);TEAMNAME=r.name;toast("✅ Team name saved")}
 function byId(id){return CARDS.find(c=>c.id===id)}
 function status(){const w=W(),cs=w.ids.map(byId).filter(Boolean),p=[];
   if(cs.length!==11)p.push("Pick "+(11-cs.length)+" more player"+(11-cs.length===1?"":"s"));
@@ -126,7 +127,8 @@ function status(){const w=W(),cs=w.ids.map(byId).filter(Boolean),p=[];
   return {cs,problems:p,ovr:cs.length?Math.round(cs.reduce((a,c)=>a+c.o,0)/cs.length):0}}
 function drawSquad(){
   const w=W(),st=status();
-  let h='<div class="chips">'+S.formats.map(f=>'<button class="chip '+(FMT===f?'on':'')+'" onclick="FMT=\''+f+'\';squad()">'+f+'</button>').join("")+'</div>';
+  let h='<div class="box" style="margin-bottom:10px"><div class="note">Team name (shown in matches)</div><div class="row" style="margin-top:6px"><input id="tn" maxlength="20" placeholder="'+esc(S.name||"Player")+' XI" value="'+esc(TEAMNAME)+'" style="flex:3;min-width:0;border-radius:10px;border:1px solid var(--line);background:#0b1240;color:var(--txt);padding:10px;font-size:14px"><button class="btn" style="flex:1" onclick="saveName()">Save</button></div></div>'
+  +'<div class="chips">'+S.formats.map(f=>'<button class="chip '+(FMT===f?'on':'')+'" onclick="FMT=\''+f+'\';squad()">'+f+'</button>').join("")+'</div>';
   h+='<div class="row" style="margin-bottom:8px"><div class="box"><div class="note">Team OVR</div><div style="font-size:26px;font-weight:900;color:var(--gold)">'+(st.ovr||"-")+'</div></div><div class="box"><div class="note">Players</div><div style="font-size:26px;font-weight:900">'+w.ids.length+'/11</div></div></div>';
   h+='<div class="note" style="margin-bottom:8px">Batting order = list order. Tap ▲ ▼ to move, C = captain, VC = vice-captain.</div>';
   for(let i=0;i<11;i++){const c=byId(w.ids[i]);

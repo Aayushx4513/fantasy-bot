@@ -111,11 +111,12 @@ def super_over(a, b, rng):
     return rng.randint(0, 1), 0, 0
 
 
-def play(a, b, fmt, rng=random, knockout=False):
-    """a, b: teams from make_team. Returns result dict. Winner: 0, 1 or None (tie)."""
+def play(a, b, fmt, rng=random, knockout=False, toss=None, toss_bat=None):
+    """a, b: teams from make_team. Returns result dict. Winner: 0, 1 or None (tie).
+    toss = index of toss winner, toss_bat = True if the toss winner bats (both optional)."""
     overs = OVERS[fmt]
-    toss = rng.randint(0, 1)
-    bat_first_pref = rng.random() < (0.45 if overs == 20 else 0.55)  # True = bat
+    if toss is None: toss = rng.randint(0, 1)
+    bat_first_pref = toss_bat if toss_bat is not None else rng.random() < (0.45 if overs == 20 else 0.55)
     first = toss if bat_first_pref else 1 - toss
     teams = [a, b]
     i1 = innings(teams[first], teams[1 - first], overs, None, rng)
@@ -123,10 +124,10 @@ def play(a, b, fmt, rng=random, knockout=False):
     res = {"fmt": fmt, "overs": overs, "toss": toss, "toss_bat": bool(bat_first_pref), "first": first,
            "names": [a["name"], b["name"]], "innings": [i1, i2], "super": None}
     if i2["runs"] > i1["runs"]:
-        win = 1 - first; res["margin"] = f"{10 - i2['wkts']} wickets"; res["by"] = "wkts"
+        win = 1 - first; res["margin"] = (lambda n: f"{n} wicket" + ("" if n == 1 else "s"))(10 - i2["wkts"]); res["by"] = "wkts"
         res["left"] = overs * 6 - i2["balls"]
     elif i2["runs"] < i1["runs"]:
-        win = first; res["margin"] = f"{i1['runs'] - i2['runs']} runs"; res["by"] = "runs"
+        win = first; res["margin"] = (lambda n: f"{n} run" + ("" if n == 1 else "s"))(i1["runs"] - i2["runs"]); res["by"] = "runs"
     else:
         win = None; res["margin"] = "tie"; res["by"] = "tie"
         if knockout:

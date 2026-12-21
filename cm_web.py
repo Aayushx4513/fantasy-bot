@@ -58,7 +58,8 @@ async def a_collection(c, uid):
 async def a_squad(c, uid, fmt):
     await _ensure(c)
     xi, meta = await M._load_xi(c, uid, fmt)
-    return {"fmt": fmt, "ids": [i for i, _ in xi],
+    return {"fmt": fmt, "team_name": (await c.fetchval("SELECT name FROM cm_teams WHERE user_id=$1", uid)) or "",
+            "ids": [i for i, _ in xi],
             "captain": meta["captain"] if meta else None, "vice": meta["vice"] if meta else None,
             "ovr": core.team_ovr([x for _, x in xi])}
 
@@ -80,6 +81,14 @@ async def a_save_squad(c, uid, fmt, ids, cap, vice):
     if vice not in ids or vice == cap: return {"error": "Choose a different vice-captain."}
     ok = await M._do_setxi(uid, fmt, ids, db=c, captain=cap, vice=vice)
     return {"ok": True} if ok else {"error": "Could not save. Try again."}
+
+
+async def a_teamname(c, uid, name):
+    await _ensure(c)
+    n = M.clean_team_name(name)
+    if not n: return {"error": "Team name must be 2 to 20 characters."}
+    await c.execute("INSERT INTO cm_teams (user_id, name) VALUES ($1,$2) ON CONFLICT (user_id) DO UPDATE SET name=$2", uid, n)
+    return {"ok": True, "name": n}
 
 
 async def a_starter(c, uid, fmt):
@@ -135,6 +144,7 @@ def register(flask_app, guard, m):
     route("collection", lambda c, uid, u, a: a_collection(c, uid))
     route("squad", lambda c, uid, u, a: a_squad(c, uid, str(a.get("fmt", "")).upper()))
     route("squad_save", lambda c, uid, u, a: a_save_squad(c, uid, str(a.get("fmt", "")).upper(), a.get("ids") or [], a.get("captain"), a.get("vice")), ("POST",), True)
+    route("teamname", lambda c, uid, u, a: a_teamname(c, uid, a.get("name", "")), ("POST",), True)
     route("starter", lambda c, uid, u, a: a_starter(c, uid, str(a.get("fmt", "")).upper()), ("POST",), True)
     route("claimcard", lambda c, uid, u, a: a_claimcard(c, uid), ("POST",), True)
     route("release", lambda c, uid, u, a: a_release(c, uid, a.get("ids") or []), ("POST",), True)
