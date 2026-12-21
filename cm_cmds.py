@@ -224,7 +224,7 @@ async def checkcard_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     lines = [f"🔎 {cs[0]['n']}", " · ".join(x for x in (cs[0].get("c"), cs[0].get("t")) if x), "━━━━━━━━━━━━━━━━"]
     for c in cs:
         mine = have.get(c["k"])
-        lines.append(f"{core.EMOJI[core.card_rarity(c)]} {c['f']} · {c['r']} · OVR {c['o']} ({core.card_rarity(c)})" + (f"  ✅ yours #{mine[0]}" + (f" ×{len(mine)}" if len(mine) > 1 else "") if mine else ""))
+        lines.append(f"{core.EMOJI[core.card_rarity(c)]} {c['f']} · {c['r']} · OVR {c['o']} ({core.card_rarity(c)})" + (" est." if c.get("est") else "") + (f"  ✅ yours #{mine[0]}" + (f" ×{len(mine)}" if len(mine) > 1 else "") if mine else ""))
     await update.message.reply_text("\n".join(l for l in lines if l))
 
 
