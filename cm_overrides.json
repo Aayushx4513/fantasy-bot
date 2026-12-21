@@ -1,18 +1,388 @@
 {
-  "_help": "Manual OVR per format and captaincy bonus ('cap', default 3). Edit freely, then run: python3 cm_build_catalog.py pvp_players.json",
-  "RG Sharma":   {"IPL": 96, "ODI": 97, "cap": 6},
-  "MS Dhoni":    {"IPL": 96, "cap": 6},
-  "V Kohli":     {"cap": 5},
-  "DA Warner":   {"IPL": 88, "cap": 4},
-  "JJ Bumrah":   {"IPL": 92},
-  "Rashid Khan": {"IPL": 90},
-  "AD Russell":  {"IPL": 88},
-  "SP Narine":   {"IPL": 90},
-  "R Ashwin":    {"IPL": 80},
-  "RR Pant":     {"IPL": 84, "cap": 4},
-  "PJ Cummins":  {"IPL": 82, "cap": 4},
-  "KL Rahul":    {"cap": 4},
-  "KS Williamson": {"cap": 5},
-  "BA Stokes":   {"cap": 4},
-  "Babar Azam":  {"cap": 4}
+ "_help": "Manual OVR per format, optional role per format under 'roles', captaincy bonus 'cap' (default 3) and 'extra' cards for formats missing in the data. After editing run: python3 cm_build_catalog.py pvp_players.json",
+ "RG Sharma": {
+  "IPL": 96,
+  "ODI": 97,
+  "cap": 6,
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "BAT",
+    "o": 95
+   },
+   {
+    "f": "TEST",
+    "r": "BAT",
+    "o": 86
+   }
+  ]
+ },
+ "V Kohli": {
+  "cap": 5,
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "BAT",
+    "o": 97
+   },
+   {
+    "f": "TEST",
+    "r": "BAT",
+    "o": 94
+   }
+  ]
+ },
+ "MS Dhoni": {
+  "IPL": 96,
+  "cap": 6,
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "WK",
+    "o": 90
+   },
+   {
+    "f": "ODI",
+    "r": "WK",
+    "o": 96
+   },
+   {
+    "f": "TEST",
+    "r": "WK",
+    "o": 84
+   }
+  ]
+ },
+ "JJ Bumrah": {
+  "IPL": 92,
+  "extra": [
+   {
+    "f": "ODI",
+    "r": "BWL",
+    "o": 94
+   }
+  ]
+ },
+ "RA Jadeja": {
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "AR",
+    "o": 84
+   },
+   {
+    "f": "ODI",
+    "r": "AR",
+    "o": 87
+   }
+  ]
+ },
+ "HH Pandya": {
+  "T20I": 88,
+  "ODI": 82,
+  "roles": {
+   "T20I": "AR",
+   "ODI": "AR"
+  },
+  "extra": [
+   {
+    "f": "IPL",
+    "r": "AR",
+    "o": 89
+   },
+   {
+    "f": "TEST",
+    "r": "AR",
+    "o": 72
+   }
+  ]
+ },
+ "Shubman Gill": {
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "BAT",
+    "o": 88
+   }
+  ]
+ },
+ "Rashid Khan": {
+  "IPL": 90,
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "BWL",
+    "o": 93
+   },
+   {
+    "f": "ODI",
+    "r": "BWL",
+    "o": 90
+   },
+   {
+    "f": "TEST",
+    "r": "BWL",
+    "o": 78
+   }
+  ]
+ },
+ "DA Warner": {
+  "IPL": 88,
+  "cap": 4,
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "BAT",
+    "o": 92
+   },
+   {
+    "f": "ODI",
+    "r": "BAT",
+    "o": 93
+   },
+   {
+    "f": "TEST",
+    "r": "BAT",
+    "o": 90
+   }
+  ]
+ },
+ "PJ Cummins": {
+  "IPL": 82,
+  "TEST": 91,
+  "cap": 4,
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "BWL",
+    "o": 84
+   },
+   {
+    "f": "ODI",
+    "r": "BWL",
+    "o": 90
+   }
+  ]
+ },
+ "MA Starc": {
+  "TEST": 88,
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "BWL",
+    "o": 86
+   },
+   {
+    "f": "ODI",
+    "r": "BWL",
+    "o": 92
+   }
+  ]
+ },
+ "BA Stokes": {
+  "TEST": 91,
+  "cap": 4,
+  "extra": [
+   {
+    "f": "IPL",
+    "r": "AR",
+    "o": 83
+   },
+   {
+    "f": "T20I",
+    "r": "AR",
+    "o": 86
+   },
+   {
+    "f": "ODI",
+    "r": "AR",
+    "o": 92
+   }
+  ]
+ },
+ "JE Root": {
+  "ODI": 91,
+  "TEST": 96,
+  "extra": [
+   {
+    "f": "IPL",
+    "r": "BAT",
+    "o": 70
+   },
+   {
+    "f": "T20I",
+    "r": "BAT",
+    "o": 82
+   }
+  ]
+ },
+ "KS Williamson": {
+  "ODI": 92,
+  "TEST": 94,
+  "cap": 5,
+  "extra": [
+   {
+    "f": "IPL",
+    "r": "BAT",
+    "o": 82
+   },
+   {
+    "f": "T20I",
+    "r": "BAT",
+    "o": 85
+   }
+  ]
+ },
+ "SPD Smith": {
+  "TEST": 95,
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "BAT",
+    "o": 80
+   },
+   {
+    "f": "ODI",
+    "r": "BAT",
+    "o": 91
+   }
+  ]
+ },
+ "Babar Azam": {
+  "T20I": 92,
+  "TEST": 87,
+  "cap": 4,
+  "extra": [
+   {
+    "f": "ODI",
+    "r": "BAT",
+    "o": 95
+   }
+  ]
+ },
+ "RR Pant": {
+  "IPL": 84,
+  "TEST": 93,
+  "cap": 4,
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "WK",
+    "o": 86
+   },
+   {
+    "f": "ODI",
+    "r": "WK",
+    "o": 84
+   }
+  ]
+ },
+ "KL Rahul": {
+  "TEST": 85,
+  "cap": 4,
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "WK",
+    "o": 86
+   }
+  ]
+ },
+ "SA Yadav": {
+  "T20I": 98,
+  "extra": [
+   {
+    "f": "ODI",
+    "r": "BAT",
+    "o": 80
+   },
+   {
+    "f": "TEST",
+    "r": "BAT",
+    "o": 70
+   }
+  ]
+ },
+ "Mohammed Shami": {
+  "IPL": 86,
+  "ODI": 93,
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "BWL",
+    "o": 85
+   },
+   {
+    "f": "TEST",
+    "r": "BWL",
+    "o": 91
+   }
+  ]
+ },
+ "R Ashwin": {
+  "IPL": 80,
+  "TEST": 91,
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "BWL",
+    "o": 80
+   },
+   {
+    "f": "ODI",
+    "r": "BWL",
+    "o": 83
+   }
+  ]
+ },
+ "YS Chahal": {
+  "IPL": 90,
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "BWL",
+    "o": 89
+   },
+   {
+    "f": "ODI",
+    "r": "BWL",
+    "o": 83
+   }
+  ]
+ },
+ "GJ Maxwell": {
+  "IPL": 88,
+  "T20I": 90,
+  "roles": {
+   "IPL": "AR",
+   "T20I": "AR"
+  },
+  "extra": [
+   {
+    "f": "ODI",
+    "r": "AR",
+    "o": 92
+   }
+  ]
+ },
+ "SP Narine": {
+  "IPL": 90,
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "AR",
+    "o": 88
+   }
+  ]
+ },
+ "AD Russell": {
+  "IPL": 88,
+  "extra": [
+   {
+    "f": "T20I",
+    "r": "AR",
+    "o": 86
+   }
+  ]
+ }
 }

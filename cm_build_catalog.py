@@ -35,11 +35,25 @@ def build(src):
     import os
     ov_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cm_overrides.json")
     ov = json.load(open(ov_path, encoding="utf-8")) if os.path.exists(ov_path) else {}
+    by_name = {}
+    for c in cards: by_name.setdefault(c["n"], c)
     for c in cards:
         o = ov.get(c["n"])
         if not o: continue
         if c["f"] in o: c["o"] = int(o[c["f"]])
+        if c["f"] in o.get("roles", {}): c["r"] = o["roles"][c["f"]]
         if "cap" in o: c["cb"] = float(o["cap"])
+    for name, o in ov.items():
+        if name.startswith("_"): continue
+        base = by_name.get(name)
+        for ex in o.get("extra", []):
+            if not base: print("WARNING: no base card for", name); break
+            key = base["k"].split("-")[0] + "-" + ex["f"]
+            if any(c["k"] == key for c in cards): continue
+            card = {"k": key, "n": name, "f": ex["f"], "r": ex["r"], "o": int(ex["o"]), "c": base.get("c", ""),
+                    "t": base.get("t", "") if ex["f"] == "IPL" else "", "st": {"m": 0, "r": 0, "a": 0, "sr": 0, "w": 0, "e": 0}}
+            if "cap" in o: card["cb"] = float(o["cap"])
+            cards.append(card)
     cards.sort(key=lambda c: (FMTS.index(c["f"]), -c["o"]))
     return cards
 
