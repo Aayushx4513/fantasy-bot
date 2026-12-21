@@ -1,0 +1,18 @@
+{
+  "_help": "Manual OVR per format and captaincy bonus ('cap', default 3). Edit freely, then run: python3 cm_build_catalog.py pvp_players.json",
+  "RG Sharma":   {"IPL": 96, "ODI": 97, "cap": 6},
+  "MS Dhoni":    {"IPL": 96, "cap": 6},
+  "V Kohli":     {"cap": 5},
+  "DA Warner":   {"IPL": 88, "cap": 4},
+  "JJ Bumrah":   {"IPL": 92},
+  "Rashid Khan": {"IPL": 90},
+  "AD Russell":  {"IPL": 88},
+  "SP Narine":   {"IPL": 90},
+  "R Ashwin":    {"IPL": 80},
+  "RR Pant":     {"IPL": 84, "cap": 4},
+  "PJ Cummins":  {"IPL": 82, "cap": 4},
+  "KL Rahul":    {"cap": 4},
+  "KS Williamson": {"cap": 5},
+  "BA Stokes":   {"cap": 4},
+  "Babar Azam":  {"cap": 4}
+}

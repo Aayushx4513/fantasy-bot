@@ -32,6 +32,14 @@ def build(src):
                               "c": p.get("c", ""), "t": p.get("t", ""),
                               "st": {"m": st.get("m", 0), "r": st.get("r", 0), "a": st.get("a", 0),
                                      "sr": st.get("sr", 0), "w": st.get("w", 0), "e": st.get("e", 0)}})
+    import os
+    ov_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cm_overrides.json")
+    ov = json.load(open(ov_path, encoding="utf-8")) if os.path.exists(ov_path) else {}
+    for c in cards:
+        o = ov.get(c["n"])
+        if not o: continue
+        if c["f"] in o: c["o"] = int(o[c["f"]])
+        if "cap" in o: c["cb"] = float(o["cap"])
     cards.sort(key=lambda c: (FMTS.index(c["f"]), -c["o"]))
     return cards
 

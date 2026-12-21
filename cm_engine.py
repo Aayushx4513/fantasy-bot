@@ -20,7 +20,7 @@ def make_player(card, is_cap=False, is_vice=False):
     r, o = card["r"], card["o"]
     bat = o if r in ("BAT", "WK") else o * 0.9 if r == "AR" else max(15, o * 0.4)
     bowl = 0 if r in ("BAT", "WK") else o * 0.92 if r == "AR" else o
-    bonus = 3 if is_cap else 1.5 if is_vice else 0
+    bonus = card.get("cb", 3) if is_cap else 1.5 if is_vice else 0
     return {"name": card["n"], "role": r, "bat": bat + bonus, "bowl": (bowl + bonus) if bowl else 0, "k": card["k"]}
 
 

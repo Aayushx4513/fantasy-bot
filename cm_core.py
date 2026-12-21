@@ -120,6 +120,7 @@ def card_text(card, cid=None, status=""):
         if card["r"] != "BWL" and st.get("r"): s += f" · Runs {st['r']} · Avg {st['a']} · SR {st['sr']}"
         if card["r"] in ("BWL", "AR") and st.get("w"): s += f" · Wkts {st['w']} · Econ {st['e']}"
         lines.append(s)
+    if card.get("cb", 3) > 3: lines.append(f"Captaincy: +{card['cb']:g} as captain")
     lines.append(f"Release value: {release_value(card):,} credits")
     if status: lines.append(status)
     return "\n".join(lines)
