@@ -107,14 +107,8 @@ async def a_release(c, uid, ids):
     except Exception: return {"error": "Bad cards."}
     n, total, bal = await M._do_release(uid, ids, db=c)
     if not n:
-        return {"error": f"Nothing released. You must keep at least {core.MIN_CARDS} cards and {core.MIN_WK} WK. Locked and XI cards stay."}
+        return {"error": f"Nothing released. You must keep at least {core.MIN_CARDS} cards and {core.MIN_WK} WK. XI cards stay."}
     return {"released": n, "credits": total, "balance": bal}
-
-
-async def a_lock(c, uid, cid, locked):
-    await _ensure(c)
-    ok = await c.fetchval("UPDATE cm_cards SET locked=$1 WHERE id=$2 AND user_id=$3 RETURNING 1", bool(locked), int(cid), uid)
-    return {"ok": True} if ok else {"error": "Card not found."}
 
 
 def register(flask_app, guard, m):
@@ -144,4 +138,3 @@ def register(flask_app, guard, m):
     route("starter", lambda c, uid, u, a: a_starter(c, uid, str(a.get("fmt", "")).upper()), ("POST",), True)
     route("claimcard", lambda c, uid, u, a: a_claimcard(c, uid), ("POST",), True)
     route("release", lambda c, uid, u, a: a_release(c, uid, a.get("ids") or []), ("POST",), True)
-    route("lock", lambda c, uid, u, a: a_lock(c, uid, a.get("id"), a.get("locked")), ("POST",), True)

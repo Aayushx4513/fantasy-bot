@@ -96,12 +96,14 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/starterpack - free 11 cards (one time)\n"
         "/missions - daily missions + free card\n"
         "/mycards - your cards\n"
-        "/card <id or name> - card details\n"
+        "/checkcard <id or name> - search a card\n"
         "/collection - collection progress\n"
         "/release <id|rarity> - sell for credits\n"
-        "/retain <id> - lock / unlock a card\n"
         "/squad - open the app: XI, batting order, captain\n"
         "/cm - open Cricket Manager app\n"
+        "/challenge IPL - reply to a player to play 1v1\n"
+        "/tournament IPL 8 - group tournament (admins)\n"
+        "/jointour · /tourtable · /tourinfo · /cmtop\n"
         "/app - full CL app")
 
 
@@ -161,7 +163,7 @@ async def _cards_page(uid, rar, fmt, page):
     title = "🃏 MY CARDS" + (f" · {rar}" if rar else "") + (f" · {fmt}" if fmt else "")
     lines = [f"{title}  ({total})", "━━━━━━━━━━━━━━━━"]
     for i, c, l in chunk:
-        lines.append(core.fmt_line(c, i, (" ⭐" if i in xi else "") + (" 🔒" if l else "")))
+        lines.append(core.fmt_line(c, i, (" ⭐" if i in xi else "")))
     lines.append(f"\nPage {page}/{pages}")
     nav = []
     f = f"{rar or '-'}|{fmt or '-'}"
@@ -177,10 +179,11 @@ async def mycards_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # ================= /card =================
-async def card_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def checkcard_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Search any card by id (your own) or by player name."""
     uid = update.effective_user.id
     if not context.args:
-        await update.message.reply_text("Usage: /card <id or name>\nExample: /card 12  or  /card kohli")
+        await update.message.reply_text("🔎 Usage:\n/checkcard <id>  (your card)\n/checkcard <player name>\nExample: /checkcard 12  or  /checkcard kohli")
         return
     q = " ".join(context.args).strip().lstrip("#")
     db = await _db()
@@ -188,17 +191,28 @@ async def card_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         owned = await _owned(db, uid); xi = await _xi_ids(db, uid)
     finally:
         await _close_db(db)
-    hit = None
-    if q.isdigit(): hit = next((x for x in owned if x[0] == int(q)), None)
-    else:
-        m = sorted([x for x in owned if q.lower() in x[1]["n"].lower()], key=lambda x: -x[1]["o"])
-        hit = m[0] if m else None
-    if not hit:
-        await update.message.reply_text("❌ Card not found in your collection.")
-        return
-    i, c, l = hit
-    st = " · ".join(s for s in ("⭐ In XI" if i in xi else "", "🔒 Locked" if l else "") if s)
-    await update.message.reply_text(core.card_text(c, i, st))
+    if q.isdigit():
+        hit = next((x for x in owned if x[0] == int(q)), None)
+        if not hit: await update.message.reply_text("❌ You don't have a card with that id."); return
+        await update.message.reply_text(core.card_text(hit[1], hit[0], "⭐ In your XI" if hit[0] in xi else "")); return
+    ql = q.lower()
+    hits = [c for c in core.CATALOG if ql in c["n"].lower()]
+    if not hits: await update.message.reply_text("❌ No player found with that name."); return
+    players = {}
+    for c in hits: players.setdefault(c["k"].split("-")[0], []).append(c)
+    if len(players) > 1:
+        lines = ["🔎 Several players match. Be more specific:"]
+        for cs in sorted(players.values(), key=lambda v: -max(x["o"] for x in v))[:8]:
+            lines.append(f"• {cs[0]['n']}  (best OVR {max(x['o'] for x in cs)})")
+        await update.message.reply_text("\n".join(lines)); return
+    cs = sorted(next(iter(players.values())), key=lambda c: core.FORMATS.index(c["f"]))
+    have = {}
+    for i, c, l in owned: have.setdefault(c["k"], []).append(i)
+    lines = [f"🔎 {cs[0]['n']}", " · ".join(x for x in (cs[0].get("c"), cs[0].get("t")) if x), "━━━━━━━━━━━━━━━━"]
+    for c in cs:
+        mine = have.get(c["k"])
+        lines.append(f"{core.EMOJI[core.card_rarity(c)]} {c['f']} · {c['r']} · OVR {c['o']} ({core.card_rarity(c)})" + (f"  ✅ yours #{mine[0]}" + (f" ×{len(mine)}" if len(mine) > 1 else "") if mine else ""))
+    await update.message.reply_text("\n".join(l for l in lines if l))
 
 
 # ================= /collection =================
@@ -227,22 +241,29 @@ async def release_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
     if not context.args:
         await update.message.reply_text(
-            "Usage:\n/release <card id>\n/release common | rare | epic  (all unlocked cards of that rarity)\n\n"
-            "Cards in your XI or locked (🔒) are never released.\n"
+            "Usage:\n/release <card id or name>\n/release common | rare | epic  (all unlocked cards of that rarity)\n\n"
+            "Cards in your XI are never released. You always keep 11 cards and 1 WK.\n"
             "Value: Common 1,000 · Rare 1,500 · Epic 2,000 · Legendary 5,000 · Mythic 20,000")
         return
-    a = context.args[0].lstrip("#")
+    a = " ".join(context.args).strip().lstrip("#")
     db = await _db()
     try:
         owned = await _owned(db, uid); xi = await _xi_ids(db, uid)
     finally:
         await _close_db(db)
+    if not a.isdigit() and a.capitalize() not in core.RARITIES:
+        m = sorted([x for x in owned if a.lower() in x[1]["n"].lower()], key=lambda x: (x[0] in xi, -x[1]["o"]))
+        if not m: await update.message.reply_text("❌ No card with that name in your collection."); return
+        if len(m) > 1:
+            await update.message.reply_text("Several cards match. Use the id:\n" + "\n".join(core.fmt_line(x[1], x[0], " ⭐" if x[0] in xi else "") for x in m[:10])); return
+        a = str(m[0][0])
     if a.isdigit():
         hit = next((x for x in owned if x[0] == int(a)), None)
         if not hit: await update.message.reply_text("❌ Card not found."); return
         i, c, l = hit
-        if i in xi: await update.message.reply_text("❌ This card is in your XI. Change your XI first."); return
-        if l: await update.message.reply_text("🔒 This card is locked. Use /retain to unlock it."); return
+        if len(owned) <= core.MIN_CARDS:
+            await update.message.reply_text(f"❌ You have only {len(owned)} cards. You must always keep at least {core.MIN_CARDS} cards and {core.MIN_WK} WK.\nGet more cards from /missions first."); return
+        if i in xi: await update.message.reply_text("❌ This card is in your XI. Remove it from your XI in /squad first."); return
         ok, why = core.plan_release([(x[0], x[1]) for x in owned], [i])
         if not ok: await update.message.reply_text("❌ " + why); return
         ids = [i]; total = core.release_value(c)
@@ -252,7 +273,7 @@ async def release_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if r not in ("Common", "Rare", "Epic"):
             await update.message.reply_text("❌ Bulk release works for common, rare or epic only.\nLegendary / Mythic: release by card id.")
             return
-        sel = [x for x in owned if core.card_rarity(x[1]) == r and x[0] not in xi and not x[2]]
+        sel = [x for x in owned if core.card_rarity(x[1]) == r and x[0] not in xi]
         if not sel: await update.message.reply_text("📭 No releasable cards of that rarity."); return
         ids, why = core.plan_release([(x[0], x[1]) for x in owned], [x[0] for x in sel])
         if not ids: await update.message.reply_text("❌ " + why); return
@@ -281,22 +302,6 @@ async def _do_release(uid, ids, db=None):
             return len(rows), total, bal
     finally:
         if own: await _close_db(db)
-
-
-async def retain_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    uid = update.effective_user.id
-    a = (context.args[0].lstrip("#") if context.args else "")
-    if not a.isdigit():
-        await update.message.reply_text("Usage: /retain <card id>\nLocks a card so it can never be released. Use again to unlock.")
-        return
-    db = await _db()
-    try: owned = await _owned(db, uid)
-    finally: await _close_db(db)
-    hit = next((x for x in owned if x[0] == int(a)), None)
-    if not hit: await update.message.reply_text("❌ Card not found."); return
-    i, c, l = hit
-    tok = _mk(uid, "retain", {"id": i, "to": not l})
-    await update.message.reply_text(f"{'🔒 LOCK' if not l else '🔓 UNLOCK'}\n{core.fmt_line(c, i)}\n\nConfirm?", reply_markup=confirm_kb(tok))
 
 
 # ================= /missions =================
@@ -505,13 +510,8 @@ async def _run(q, uid, v):
         await q.edit_message_text("\n".join(lines))
     elif k == "release":
         n, total, bal = await _do_release(uid, d["ids"])
-        if not n: await q.edit_message_text("⚠️ Nothing released. You must keep at least 11 cards and 1 WK, and locked or XI cards stay."); return
+        if not n: await q.edit_message_text("⚠️ Nothing released. You must keep at least 11 cards and 1 WK, and XI cards stay."); return
         await q.edit_message_text(f"✅ Released {n} card(s)\n💰 +{total:,} credits\n💳 Balance: {bal:,}")
-    elif k == "retain":
-        db = await _db()
-        try: await db.execute("UPDATE cm_cards SET locked=$1 WHERE id=$2 AND user_id=$3", d["to"], d["id"], uid)
-        finally: await _close_db(db)
-        await q.edit_message_text(f"{'🔒 Locked' if d['to'] else '🔓 Unlocked'} card #{d['id']}")
     elif k == "mcard":
         r = await _do_claim_card(uid)
         if r == "already": await q.edit_message_text("⚠️ Today's card is already claimed.")
@@ -555,7 +555,11 @@ def register(app, get_db, close_db):
     _get_db, _close_db = get_db, close_db
     H = app.add_handler
     for name, fn in [("cmhelp", help_cmd), ("starterpack", starterpack_cmd), ("mycards", mycards_cmd),
-                     ("card", card_cmd), ("collection", collection_cmd), ("release", release_cmd),
-                     ("retain", retain_cmd), ("missions", missions_cmd), ("squad", squad_cmd), ("cm", cm_app_cmd)]:
+                     ("checkcard", checkcard_cmd), ("card", checkcard_cmd), ("collection", collection_cmd), ("release", release_cmd),
+                     ("missions", missions_cmd), ("squad", squad_cmd), ("cm", cm_app_cmd)]:
         H(CommandHandler(name, fn))
-    H(CallbackQueryHandler(cb, pattern=r"^cm\|"))
+    H(CallbackQueryHandler(cb, pattern=r"^cm\|(ok|no|sp|pg|mc|mr|mx)\|"))
+    try:
+        import cm_tour; cm_tour.register(app)
+    except Exception as e:
+        print(f"cm tour init error: {e}")

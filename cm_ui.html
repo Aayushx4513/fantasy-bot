@@ -65,7 +65,7 @@ function toast(t){const e=$("#toast");e.textContent=t;e.classList.remove("hide")
 function sheet(html){const s=$("#sheet");s.innerHTML='<div class="sheet" onclick="if(event.target===this)closeSheet()"><div>'+html+'</div></div>'}
 function closeSheet(){$("#sheet").innerHTML=""}
 const rc=r=>"style=\"--rc:var(--"+r+")\"";
-function cardRow(c,extra,click){return '<div class="cr" '+rc(c.rar)+(click?' onclick="'+click+'"':'')+'><div class="o">'+c.o+'</div><div class="m"><div class="n">'+EM[c.rar]+' '+esc(c.n)+(c.inxi?'<span class="tag">XI</span>':'')+(c.locked?'<span class="tag">🔒</span>':'')+'</div><div class="s">'+c.f+' · '+c.r+(c.c?' · '+esc(c.c):'')+'</div></div>'+(extra||'')+'</div>'}
+function cardRow(c,extra,click){return '<div class="cr" '+rc(c.rar)+(click?' onclick="'+click+'"':'')+'><div class="o">'+c.o+'</div><div class="m"><div class="n">'+EM[c.rar]+' '+esc(c.n)+(c.inxi?'<span class="tag">XI</span>':'')+'</div><div class="s">'+c.f+' · '+c.r+(c.c?' · '+esc(c.c):'')+'</div></div>'+(extra||'')+'</div>'}
 function cardDetail(c){const st=c.st||{};let l=[];if(st.m)l.push("Matches "+st.m);if(c.r!=="BWL"&&st.r)l.push("Runs "+st.r+" · Avg "+st.a+" · SR "+st.sr);if((c.r==="BWL"||c.r==="AR")&&st.w)l.push("Wkts "+st.w+" · Econ "+st.e);
 return '<div class="note" style="color:var(--'+c.rar+')">'+EM[c.rar]+' '+c.rar.toUpperCase()+' · '+c.f+'</div><div style="font-size:22px;font-weight:900;margin:4px 0">'+esc(c.n)+'</div><div class="row" style="align-items:center"><div class="big" style="color:var(--'+c.rar+');flex:0 0 auto">'+c.o+'</div><div class="note">OVR · '+c.r+'<br>'+esc([c.c,c.t].filter(Boolean).join(" · "))+'</div></div><p class="note">'+l.join("<br>")+'</p>'}
 async function refresh(){S=await api("state"); if(S.error){$("#app").innerHTML='<div class="box"><b>'+esc(S.error)+'</b></div>';return false} $("#bal").textContent="💰 "+fmtN(S.balance);return true}
@@ -110,8 +110,7 @@ function cards(){
   $("#app").innerHTML=h;
 }
 function openCard(id){const c=CARDS.find(x=>x.id===id);if(!c)return;
-  sheet(cardDetail(c)+'<p class="note">Release value: <b>'+fmtN(c.rel)+'</b> credits'+(c.inxi?'<br>⭐ In your XI: change the XI to release it.':'')+'</p><div class="row"><button class="btn ghost" onclick="lock('+c.id+','+(!c.locked)+')">'+(c.locked?'🔓 Unlock':'🔒 Lock (retain)')+'</button><button class="btn bad" '+((c.inxi||c.locked)?'disabled':'')+' onclick="confirmRel(['+c.id+'],'+c.rel+')">🗑 Release</button></div><button class="btn ghost" style="margin-top:8px" onclick="closeSheet()">Close</button>')}
-async function lock(id,v){closeSheet();const r=await api("lock",{id,locked:v});if(r.error)return toast(r.error);await loadCards();toast(v?"Locked":"Unlocked");cards()}
+  sheet(cardDetail(c)+'<p class="note">Release value: <b>'+fmtN(c.rel)+'</b> credits'+(c.inxi?'<br>⭐ In your XI: remove it from the XI first to release.':'')+'</p><div class="row"><button class="btn ghost" onclick="closeSheet()">Close</button><button class="btn bad" '+(c.inxi?'disabled':'')+' onclick="confirmRel(['+c.id+'],'+c.rel+')">🗑 Release</button></div>')}
 // ---------- squad ----------
 function W(){return WORK[FMT]||(WORK[FMT]={ids:[],cap:null,vice:null,dirty:false})}
 async function squad(){
@@ -150,12 +149,12 @@ async function more(){
   const r=await api("collection");let h='<div class="sec">Collection · '+(r.owned||0)+' cards</div><div class="box">';
   (r.formats||[]).forEach(x=>h+='<div class="row" style="justify-content:space-between"><b>'+x.f+'</b><span class="note">'+x.have+'/'+x.total+'</span></div><div class="bar"><i style="width:'+(x.total?x.have*100/x.total:0)+'%"></i></div>');
   (r.rarities||[]).forEach(x=>h+='<div class="row" style="justify-content:space-between"><b style="color:var(--'+x.rar+')">'+EM[x.rar]+' '+x.rar+'</b><span class="note">'+x.have+'/'+x.total+'</span></div><div class="bar"><i style="width:'+(x.total?x.have*100/x.total:0)+'%"></i></div>');
-  h+='</div><div class="sec">Rules</div><div class="box note">Release value: ⚪ 1,000 · 🔵 1,500 · 🟣 2,000 · 🟡 5,000 · 🔴 20,000<br>You always keep at least 11 cards and 1 WK.<br>XI and locked cards cannot be released.<br>Daily mission card: 4 missions, resets at 12:00 AM IST.</div>'
-   +'<button class="btn ghost" style="margin-top:12px" onclick="location.href=\'/app\'">Open full CL app</button>';
+  h+='</div><div class="sec">Rules</div><div class="box note">Release value: ⚪ 1,000 · 🔵 1,500 · 🟣 2,000 · 🟡 5,000 · 🔴 20,000<br>You always keep at least 11 cards and 1 WK.<br>Cards in your XI cannot be released.<br>Daily mission card: 4 missions, resets at 12:00 AM IST.</div>'
+   +'<button class="btn ghost" style="margin-top:12px" onclick="location.href=\'/app\'+location.hash">Open full CL app</button>';
   $("#app").innerHTML=h}
 (async function init(){
   if(!tg||!tg.initData){$("#app").innerHTML='<div class="box">📱 Please open this from the CL Bot in Telegram.</div>';return}
   if(!(await refresh()))return;await loadCards();
   const q=new URLSearchParams(location.search).get("tab"),sp=(tg.initDataUnsafe&&tg.initDataUnsafe.start_param)||"";
-  $("#nav").classList.remove("hide");go(q==="squad"||sp==="cmsquad"?"squad":"missions")})();
+  $("#nav").classList.remove("hide");go(["missions","cards","squad","more"].includes(q)?q:(sp==="cmsquad"?"squad":"missions"))})();
 </script></body></html>

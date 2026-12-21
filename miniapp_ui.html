@@ -142,7 +142,8 @@ function viewPlay(){
   + '<div class="card mt"><h3>🏦 Bank interest</h3><div class="sub">Rate '+(it.rate*100)+'% · bank '+fmt(m.bank)+'</div>'
   + '<div class="mt">'+(it.ready ? '<button class="btn" id="bInt">Claim +'+fmt(it.est)+'</button>' : (m.bank<=0 ? '<button class="btn ghost" disabled>Deposit in Wallet first</button>' : '<button class="btn ghost" disabled>Ready in <span data-ts="'+it.next+'">'+cd(it.next)+'</span></button>'))+'</div></div>'
   + '<div class="card mt"><h3>🎲 Ludo</h3><div class="sub">2–4 players · winner gets 2,000 credits (3 rewarded wins/day). Start with /ludo in a group.</div><div class="mt"><button class="btn" data-ludo="1">Open Ludo</button></div></div>'
-  + '<div class="card mt"><h3>🃏 UNO</h3><div class="sub">2–10 players · winner gets 2,000 credits (3 rewarded wins/day). Start with /uno in a group.</div><div class="mt"><button class="btn" data-uno="1">Open UNO</button></div></div>';
+  + '<div class="card mt"><h3>🃏 UNO</h3><div class="sub">2–10 players · winner gets 2,000 credits (3 rewarded wins/day). Start with /uno in a group.</div><div class="mt"><button class="btn" data-uno="1">Open UNO</button></div></div>'
+  + '<div class="card mt"><h3>🏏 Cricket Manager</h3><div class="sub">Collect cards, finish missions, build your XI with captain and vice-captain.</div><div class="mt row"><button class="btn" data-cm="squad">Squad</button><button class="btn ghost" data-cm="missions">Missions</button><button class="btn ghost" data-cm="cards">Cards</button></div></div>';
 }
 function reward(title, amount, sub){
   layer.innerHTML = '<div class="sheet" id="shClose"><div><h3 style="text-align:center">'+title+'</h3><div class="rewardbig">+'+fmt(amount)+'</div><div class="sub" style="text-align:center">'+sub+'</div><div class="mt"><button class="btn" id="shOk">Awesome</button></div></div></div>';
@@ -299,6 +300,7 @@ document.addEventListener("click", e=>{
   if ((x=t.closest("[data-go]"))){ go(x.dataset.go); return; }
   if (t.closest("[data-ludo]")){ location.href="/ludo"+location.hash; return; }
   if (t.closest("[data-uno]")){ location.href="/uno"+location.hash; return; }
+  if ((x=t.closest("[data-cm]"))){ location.href="/cm?tab="+x.dataset.cm+location.hash; return; }
   if (t.closest("#bClaim")) return doClaim();
   if (t.closest("#bSpin")) return doSpin();
   if (t.closest("#bInt")) return doInterest();
