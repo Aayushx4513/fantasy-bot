@@ -718,17 +718,16 @@ async def rating_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _close_db(db)
     if not res:
         await update.message.reply_text("📭 No rated teams yet.\nBuild your XI in /squad."); return
-    rows = sorted(res.items(), key=lambda kv: -sum(kv[1].values()) / len(kv[1]))
-    lines = ["📊 TEAM RATINGS", "(average card OVR of each saved XI)", "━━━━━━━━━━━━━━━━"]
-    for i, (u, d) in enumerate(rows[:15], 1):
-        nm = names.get(u, "Player")
-        lines.append(f"{i}. {nm} · " + " · ".join(f"{f} {d[f]:g}" if f in d else f"{f} —" for f in core.FORMATS))
+    best = {u: max(d.items(), key=lambda kv: kv[1]) for u, d in res.items()}   # uid -> (fmt, avg OVR)
+    rows = sorted(best.items(), key=lambda kv: -kv[1][1])
+    def line(i, u):
+        f, o = best[u]
+        return f"{i}. {names.get(u, 'Player')} - {f} - (OVR {o:g}) {o / 10:.1f}/10"
+    lines = ["📊 TOP TEAMS", "(best format of each manager)", "━━━━━━━━━━━━━━━━"]
+    for i, (u, _) in enumerate(rows[:5], 1): lines.append(line(i, u))
     me = next((i for i, (u, _) in enumerate(rows, 1) if u == uid), None)
-    if me and me > 15:
-        d = rows[me - 1][1]
-        lines.append(f"…\n{me}. {names.get(uid, 'You')} · " + " · ".join(f"{f} {d[f]:g}" if f in d else f"{f} —" for f in core.FORMATS))
-    elif not me:
-        lines.append("\nYou are not ranked yet - set your XI in /squad.")
+    if me and me > 5: lines.append("…\n" + line(me, uid))
+    elif not me: lines.append("\nYou are not ranked yet - set your XI in /squad.")
     await update.message.reply_text("\n".join(lines))
 
 
