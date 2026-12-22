@@ -54,9 +54,7 @@ def build(src):
                     "t": base.get("t", "") if ex["f"] == "IPL" else "", "st": {"m": 0, "r": 0, "a": 0, "sr": 0, "w": 0, "e": 0}}
             if "cap" in o: card["cb"] = float(o["cap"])
             cards.append(card)
-    # Only formats a player actually played (data or curated 'extra') get a card. Convert to new 1-100 scale.
-    from cm_scale import to_new
-    for c in cards: c["o"] = to_new(c["o"])
+    # Only formats a player actually played (data or curated 'extra') get a card. OVR stays on the original scale.
     cards.sort(key=lambda c: (FMTS.index(c["f"]), -c["o"]))
     return cards
 
