@@ -111,7 +111,7 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "🏏 CL CRICKET MANAGER\n━━━━━━━━━━━━━━━━\n"
         "/starterpack - free teams for all formats (one time)\n"
-        "/missions - daily missions + free card\n"
+        "/missions or /generatecard - daily missions + free card\n"
         "/mycards - your cards\n"
         "/checkcard <id or name> - search a card\n"
         "/collection - collection progress\n"
@@ -738,7 +738,7 @@ def register(app, get_db, close_db):
     H = app.add_handler
     for name, fn in [("cmhelp", help_cmd), ("starterpack", starterpack_cmd), ("mycards", mycards_cmd),
                      ("checkcard", checkcard_cmd), ("card", checkcard_cmd), ("collection", collection_cmd), ("release", release_cmd),
-                     ("missions", missions_cmd), ("squad", squad_cmd), ("rating", rating_cmd), ("cm", cm_app_cmd)]:
+                     ("missions", missions_cmd), ("generatecard", missions_cmd), ("squad", squad_cmd), ("rating", rating_cmd), ("cm", cm_app_cmd)]:
         H(CommandHandler(name, fn))
     H(CallbackQueryHandler(cb, pattern=r"^cm\|(ok|no|sp|pg|mc|mr|mx)\|"))
     try:
