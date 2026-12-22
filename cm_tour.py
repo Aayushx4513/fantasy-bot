@@ -6,7 +6,7 @@ import cm_engine as E
 from telegram import InlineKeyboardButton as Btn, InlineKeyboardMarkup as Markup, Update
 from telegram.ext import CommandHandler, CallbackQueryHandler, ContextTypes
 
-INTERVAL = 40          # seconds between tournament matches
+INTERVAL = 8           # seconds between tournament matches
 MIN_PLAYERS, MAX_PLAYERS = 4, 12
 _app = None
 _chal = {}             # token -> challenge
@@ -388,6 +388,12 @@ async def _step(t):
                 if done % 4 == 0 and left > 0:
                     ms = await db.fetch("SELECT p1,p2,winner,res FROM cm_tour_matches WHERE tour_id=$1 AND status='done' AND stage='LEAGUE'", tid)
                     await _say(t["chat_id"], render_table(table_rows(pl, ms), f"📊 POINTS TABLE after {done} matches"))
+            nm = await db.fetchrow("SELECT label, p1, p2 FROM cm_tour_matches WHERE tour_id=$1 AND status='scheduled' ORDER BY seq LIMIT 1", tid)
+            if nm: note = f"⏳ <b>{esc(nm['label'])}</b>: {esc(pl[nm['p1']])} vs {esc(pl[nm['p2']])}\nMatch starting in {INTERVAL} seconds..."
+            elif m["stage"] == "LEAGUE": note = f"🔥 Playoffs starting in {INTERVAL} seconds..."
+            elif m["stage"] == "FINAL": note = f"🏆 Champions will be announced in {INTERVAL} seconds..."
+            else: note = f"⏭ Next match starting in {INTERVAL} seconds..."
+            await _say(t["chat_id"], note)
             await db.execute("UPDATE cm_tours SET next_at=NOW() + ($1 || ' seconds')::interval WHERE id=$2", str(INTERVAL), tid)
             return
         await _advance(db, t, pl)
@@ -411,20 +417,20 @@ async def _advance(db, t, pl):
         await _mk_match(db, tid, "ELIM", "Eliminator", top[2], top[3])
         await db.execute(f"UPDATE cm_tours SET stage='playoffs', next_at={nxt} WHERE id=$1", tid)
         await _say(chat, render_table(rows, "📊 FINAL LEAGUE TABLE") +
-                   f"\n🔥 <b>PLAYOFFS</b>\nQualifier 1: {esc(pl[top[0]])} vs {esc(pl[top[1]])}\nEliminator: {esc(pl[top[2]])} vs {esc(pl[top[3]])}")
+                   f"\n🔥 <b>PLAYOFFS</b>\nQualifier 1: {esc(pl[top[0]])} vs {esc(pl[top[1]])}\nEliminator: {esc(pl[top[2]])} vs {esc(pl[top[3]])}\n\n⏳ Qualifier 1 starting in {INTERVAL} seconds...")
         return
     q1, el = ko.get("Q1"), ko.get("ELIM")
     if "Q2" not in ko and q1 and el and q1["status"] == "done" and el["status"] == "done":
         loser = q1["p1"] if q1["winner"] == q1["p2"] else q1["p2"]
         await _mk_match(db, tid, "Q2", "Qualifier 2", loser, el["winner"])
         await db.execute(f"UPDATE cm_tours SET next_at={nxt} WHERE id=$1", tid)
-        await _say(chat, f"➡️ <b>Qualifier 2</b>: {esc(pl[loser])} vs {esc(pl[el['winner']])}")
+        await _say(chat, f"➡️ <b>Qualifier 2</b>: {esc(pl[loser])} vs {esc(pl[el['winner']])}\n\n⏳ Match starting in {INTERVAL} seconds...")
         return
     q2 = ko.get("Q2")
     if "FINAL" not in ko and q1 and q2 and q2["status"] == "done":
         await _mk_match(db, tid, "FINAL", "FINAL", q1["winner"], q2["winner"])
         await db.execute(f"UPDATE cm_tours SET next_at={nxt} WHERE id=$1", tid)
-        await _say(chat, f"🔥 <b>THE FINAL</b>\n{esc(pl[q1['winner']])} vs {esc(pl[q2['winner']])}")
+        await _say(chat, f"🔥 <b>THE FINAL</b>\n{esc(pl[q1['winner']])} vs {esc(pl[q2['winner']])}\n\n⏳ Final starting in {INTERVAL} seconds...")
         return
     fin = ko.get("FINAL")
     if fin and fin["status"] == "done":
