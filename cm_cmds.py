@@ -732,6 +732,37 @@ async def rating_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("\n".join(lines))
 
 
+# ================= /cmwipe (admin) =================
+async def cmwipe_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    import sys
+    if update.effective_user.id not in (getattr(sys.modules.get("__main__"), "ADMIN_IDS", []) or []):
+        await update.message.reply_text("❌ Admin only!"); return
+    q = " ".join(context.args).strip()
+    if not q:
+        await update.message.reply_text("Usage: /cmwipe <user id or exact name>\nRemoves all Cricket Manager cards and XIs of that user."); return
+    db = await _db()
+    try:
+        if q.isdigit(): uids = [int(q)]
+        else:
+            rows = await db.fetch("SELECT user_id FROM cm_teams WHERE LOWER(name)=LOWER($1) UNION SELECT user_id FROM cm_stats WHERE LOWER(name)=LOWER($1)", q)
+            uids = sorted({r["user_id"] for r in rows})
+            if not uids:
+                rows = await db.fetch("SELECT user_id FROM users WHERE LOWER(name)=LOWER($1)", q)
+                uids = sorted({r["user_id"] for r in rows})
+        if not uids:
+            await update.message.reply_text("❌ No user found with that name."); return
+        if len(uids) > 1:
+            await update.message.reply_text("⚠️ Many users have that name. Use the id:\n" + "\n".join(f"• {u}" for u in uids[:10])); return
+        uid = uids[0]
+        async with db.transaction():
+            n = await db.fetchval("SELECT COUNT(*) FROM cm_cards WHERE user_id=$1", uid)
+            for t in ("cm_cards", "cm_xi", "cm_xi_meta"):
+                await db.execute(f"DELETE FROM {t} WHERE user_id=$1", uid)
+        await update.message.reply_text(f"🗑 Removed {n} card(s) and the saved XIs of user {uid}.")
+    finally:
+        await _close_db(db)
+
+
 def register(app, get_db, close_db):
     global _get_db, _close_db
     global _app
@@ -739,7 +770,7 @@ def register(app, get_db, close_db):
     H = app.add_handler
     for name, fn in [("cmhelp", help_cmd), ("starterpack", starterpack_cmd), ("mycards", mycards_cmd),
                      ("checkcard", checkcard_cmd), ("card", checkcard_cmd), ("collection", collection_cmd), ("release", release_cmd),
-                     ("missions", missions_cmd), ("squad", squad_cmd), ("rating", rating_cmd), ("cm", cm_app_cmd)]:
+                     ("missions", missions_cmd), ("squad", squad_cmd), ("rating", rating_cmd), ("cmwipe", cmwipe_cmd), ("cm", cm_app_cmd)]:
         H(CommandHandler(name, fn))
     H(CallbackQueryHandler(cb, pattern=r"^cm\|(ok|no|sp|pg|mc|mr|mx)\|"))
     try:
