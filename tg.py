@@ -5984,59 +5984,79 @@ async def broadcast_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         parse_mode="Markdown"
     )
 
-    # 🔥 START BACKGROUND TASK
-    asyncio.create_task(
+    # 🔥 START BACKGROUND TASK (keep a reference so it is never garbage-collected)
+    task = asyncio.create_task(
         broadcast_worker(context, all_targets, is_photo, photo, caption, content, status_msg)
     )
+    _BG_TASKS.add(task)
+    task.add_done_callback(_BG_TASKS.discard)
+
+
+_BG_TASKS = set()
 
 
 async def broadcast_worker(context, targets, is_photo, photo, caption, content, status_msg):
-    """Background broadcast worker with progress updates"""
+    """Fast broadcast: 20 parallel sends per second, handles flood-wait, progress every few seconds."""
+    from telegram.error import RetryAfter
     total = len(targets)
-    sent = 0
-    failed = 0
+    st = {"sent": 0, "failed": 0, "done": 0}
+    BATCH = 20
 
-    for i, target_id in enumerate(targets, 1):
-        try:
-            if is_photo:
-                await context.bot.send_photo(target_id, photo, caption=caption)
-            else:
-                await context.bot.send_message(target_id, content)
-            sent += 1
-        except:
-            failed += 1
-
-        # 🔥 Update progress every 50 messages
-        if i % 50 == 0 or i == total:
+    async def one(target_id):
+        for attempt in range(3):
             try:
+                if is_photo:
+                    await asyncio.wait_for(context.bot.send_photo(target_id, photo, caption=caption), 15)
+                else:
+                    await asyncio.wait_for(context.bot.send_message(target_id, content), 15)
+                st["sent"] += 1
+                return
+            except RetryAfter as e:
+                await asyncio.sleep(min(int(getattr(e, "retry_after", 3)) + 1, 30))
+            except Exception:
+                break
+        st["failed"] += 1
+
+    async def progress(final=False):
+        try:
+            if final:
+                await status_msg.edit_text(
+                    f"✅ *BROADCAST COMPLETE!*\n\n"
+                    f"🎯 Total: {total}\n"
+                    f"✅ Success: {st['sent']}\n"
+                    f"❌ Failed: {st['failed']}\n"
+                    f"📊 Success Rate: {int((st['sent'] / max(1, total)) * 100)}%\n\n"
+                    f"🎉 All messages sent!",
+                    parse_mode="Markdown")
+            else:
                 await status_msg.edit_text(
                     f"📢 *BROADCAST IN PROGRESS*\n\n"
                     f"🎯 Total: {total}\n"
-                    f"📤 Sending: {i}/{total}\n"
-                    f"✅ Success: {sent}\n"
-                    f"❌ Failed: {failed}\n\n"
+                    f"📤 Sending: {st['done']}/{total}\n"
+                    f"✅ Success: {st['sent']}\n"
+                    f"❌ Failed: {st['failed']}\n\n"
                     f"💡 Bot is running in background...",
-                    parse_mode="Markdown"
-                )
-            except:
-                pass
+                    parse_mode="Markdown")
+        except Exception:
+            pass
 
-        # 🔥 Small delay to avoid flood (Telegram limit: 30 msg/sec)
-        await asyncio.sleep(0.05)
-
-    # Final update
+    last = time.time()
     try:
-        await status_msg.edit_text(
-            f"✅ *BROADCAST COMPLETE!*\n\n"
-            f"🎯 Total: {total}\n"
-            f"✅ Success: {sent}\n"
-            f"❌ Failed: {failed}\n"
-            f"📊 Success Rate: {int((sent/total)*100)}%\n\n"
-            f"🎉 All messages sent!",
-            parse_mode="Markdown"
-        )
-    except:
-        pass
+        for i in range(0, total, BATCH):
+            chunk = targets[i:i + BATCH]
+            t0 = time.time()
+            await asyncio.gather(*(one(t) for t in chunk))
+            st["done"] += len(chunk)
+            if time.time() - last >= 4:
+                last = time.time()
+                await progress()
+            spent = time.time() - t0
+            if spent < 1.0:
+                await asyncio.sleep(1.0 - spent)
+    except Exception as e:
+        print(f"broadcast error: {e}")
+    await progress(final=True)
+
 
 async def broadcast_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id not in ADMIN_IDS:
