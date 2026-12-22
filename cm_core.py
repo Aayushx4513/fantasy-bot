@@ -17,10 +17,10 @@ DAILY_GAMES = ["mines", "tower", "ttt", "rps"]  # rotates by day
 
 
 def rarity(ovr):
-    if ovr >= 96: return "Mythic"
-    if ovr >= 90: return "Legendary"
-    if ovr >= 80: return "Epic"
-    if ovr >= 70: return "Rare"
+    if ovr >= 90: return "Mythic"
+    if ovr >= 80: return "Legendary"
+    if ovr >= 60: return "Epic"
+    if ovr >= 40: return "Rare"
     return "Common"
 
 
@@ -50,15 +50,29 @@ def draw_card(odds, pool, rng=random):
     return rng.choice(pool)
 
 
-def starter_pack(fmt, rng=random):
+def pid_of(card): return card["k"].split("-")[0]
+
+
+def starter_pack(fmt, rng=random, avoid=()):
+    """11 cards for one format. `avoid` = player ids to avoid if possible (so formats get different players)."""
     used, out = set(), []
     for role in STARTER_ROLES:
-        pool = [c for c in CATALOG if c["f"] == fmt and c["r"] == role and c["k"] not in used]
-        if not pool:
-            pool = [c for c in CATALOG if c["f"] == fmt and c["k"] not in used]
+        base = [c for c in CATALOG if c["f"] == fmt and c["k"] not in used]
+        pool = [c for c in base if c["r"] == role and pid_of(c) not in avoid] \
+            or [c for c in base if c["r"] == role] \
+            or [c for c in base if pid_of(c) not in avoid] or base
         c = draw_card(STARTER_ODDS, pool, rng)
         used.add(c["k"]); out.append(c)
     return out
+
+
+def starter_all(fmts=None, rng=random):
+    """{fmt: [cards]} for the given formats (default all), preferring distinct players across formats."""
+    res, seen = {}, set()
+    for f in (fmts or FORMATS):
+        res[f] = starter_pack(f, rng, seen)
+        seen |= {pid_of(c) for c in res[f]}
+    return res
 
 
 def daily_card(rng=random):

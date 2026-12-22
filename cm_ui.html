@@ -77,7 +77,7 @@ document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>go(b.dataset.t)
 function missions(){
   const m=S.missions,n=[m.spin,m.claim,m.match,m.game].filter(Boolean).length,t=b=>b?"✅":"⬜";
   let h="";
-  if(!S.starter){h+='<div class="box"><b>🎁 Starter Pack</b><p class="note">11 free cards: 4 BAT · 1 WK · 3 AR · 3 BWL. One time only. Pick a format.</p><div class="row">'+S.formats.map(f=>'<button class="btn" onclick="starter(\''+f+'\')">'+f+'</button>').join("")+'</div></div>'}
+  if(!S.starter){h+='<div class="box"><b>🎁 Starter Pack</b><p class="note">Free teams for ALL formats (IPL · T20I · ODI · TEST): 11 cards each, 4 BAT · 1 WK · 3 AR · 3 BWL. One time only.</p><button class="btn" onclick="starter()">Open Starter Pack</button></div>'}
   h+='<div class="sec">Daily missions · resets in '+esc(S.reset)+'</div><div class="box">'
    +'<div class="mis"><span>'+t(m.spin)+'</span><div class="t">Spin <span class="note">/spin</span></div></div>'
    +'<div class="mis"><span>'+t(m.claim)+'</span><div class="t">Claim daily reward <span class="note">/claim</span></div></div>'
@@ -89,11 +89,11 @@ function missions(){
   else h+='<p class="note">Complete all 4 to win 1 card.</p>';
   $("#app").innerHTML=h+'</div>';
 }
-async function starter(f){
-  sheet('<b>🎁 Open Starter Pack · '+f+'?</b><p class="note">One time only. You get 11 '+f+' cards.</p><div class="row"><button class="btn ghost" onclick="closeSheet()">Cancel</button><button class="btn" onclick="doStarter(\''+f+'\')">Open</button></div>')}
-async function doStarter(f){closeSheet();const r=await api("starter",{fmt:f});if(r.error)return toast(r.error);
+async function starter(){
+  sheet('<b>🎁 Open Starter Pack?</b><p class="note">One time only. You get 4 teams (IPL, T20I, ODI, TEST), 11 cards each.</p><div class="row"><button class="btn ghost" onclick="closeSheet()">Cancel</button><button class="btn" onclick="doStarter()">Open</button></div>')}
+async function doStarter(){closeSheet();const r=await api("starter",{});if(r.error)return toast(r.error);
   await Promise.all([refresh(),loadCards()]);
-  sheet('<b>🎁 Your Starter Pack</b><div style="margin-top:10px">'+r.cards.map(c=>cardRow(c)).join("")+'</div><button class="btn" onclick="closeSheet();go(\'squad\')">Build my XI</button>');missions()}
+  sheet('<b>🎁 Your Starter Pack</b>'+r.teams.map(t=>'<div style="margin-top:10px"><b>🏏 '+t.fmt+' team</b>'+t.cards.map(c=>cardRow(c)).join("")+'</div>').join("")+'<button class="btn" onclick="closeSheet();go(\'squad\')">Build my XIs</button>');missions()}
 async function claimCard(){const r=await api("claimcard",{});if(r.error){toast(r.error);await refresh();return missions()}
   await Promise.all([refresh(),loadCards()]);missions();showNew(r.card)}
 function showNew(c){sheet('<b>🎁 New card!</b><div style="margin:10px 0">'+cardDetail(c)+'</div><p class="note">Retain keeps it in your team cards. Release sells it for credits.</p><div class="row"><button class="btn" onclick="closeSheet()">✅ Retain</button><button class="btn bad" onclick="confirmRel(['+c.id+'],'+c.rel+')">🗑 Release +'+fmtN(c.rel)+'</button></div>')}

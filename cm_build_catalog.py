@@ -54,21 +54,9 @@ def build(src):
                     "t": base.get("t", "") if ex["f"] == "IPL" else "", "st": {"m": 0, "r": 0, "a": 0, "sr": 0, "w": 0, "e": 0}}
             if "cap" in o: card["cb"] = float(o["cap"])
             cards.append(card)
-    # Fill every missing format with an estimate (flag "est"), so every player has all 4 format cards.
-    PEN = {"IPL": 6, "T20I": 6, "ODI": 7, "TEST": 12}
-    byp = {}
-    for c in cards: byp.setdefault(c["k"].split("-")[0], []).append(c)
-    for pid, cs in byp.items():
-        have = {c["f"] for c in cs}
-        base = cs[0]
-        mean = sum(c["o"] for c in cs) / len(cs)
-        for f in FMTS:
-            if f in have: continue
-            o = max(50, min(92, round(mean - PEN[f])))
-            cards.append({"k": f"{pid}-{f}", "n": base["n"], "f": f, "r": base["r"], "o": o, "c": base.get("c", ""),
-                          "t": next((c.get("t", "") for c in cs if c["f"] == "IPL"), "") if f == "IPL" else "",
-                          "st": {"m": 0, "r": 0, "a": 0, "sr": 0, "w": 0, "e": 0}, "est": 1,
-                          **({"cb": base["cb"]} if "cb" in base else {})})
+    # Only formats a player actually played (data or curated 'extra') get a card. Convert to new 1-100 scale.
+    from cm_scale import to_new
+    for c in cards: c["o"] = to_new(c["o"])
     cards.sort(key=lambda c: (FMTS.index(c["f"]), -c["o"]))
     return cards
 

@@ -17,7 +17,9 @@ def _phase(over, overs):
 
 
 def make_player(card, is_cap=False, is_vice=False):
-    r, o = card["r"], card["o"]
+    r = card["r"]
+    from cm_scale import power
+    o = power(card["o"])
     bat = o if r in ("BAT", "WK") else o * 0.9 if r == "AR" else max(15, o * 0.4)
     bowl = 0 if r in ("BAT", "WK") else o * 0.92 if r == "AR" else o
     bonus = card.get("cb", 3) if is_cap else 1.5 if is_vice else 0

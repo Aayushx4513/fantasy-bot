@@ -12,7 +12,9 @@ async def _ensure(c):
     if not _ready:
         for q in M.DDL:
             await c.execute(q)
+        await M.migrate(c)
         _ready = True
+    M._flush_notices()
 
 
 def _cj(i, c, locked=False, inxi=False):
@@ -26,7 +28,9 @@ async def a_state(c, uid, name):
     bal = await c.fetchval("SELECT balance FROM users WHERE user_id=$1", uid)
     if bal is None:
         return {"error": "Send /start to the bot first."}
-    starter = bool(await c.fetchval("SELECT starter_at FROM cm_users WHERE user_id=$1", uid))
+    await c.execute("INSERT INTO cm_teams (user_id, name) VALUES ($1,$2) ON CONFLICT DO NOTHING", uid,
+                    M.clean_team_name(str(name or "").strip()[:14] + " XI") or "My XI")
+    starter = not await M._missing_formats(c, uid)
     s = await M._mission_state(c, uid)
     n = await c.fetchval("SELECT COUNT(*) FROM cm_cards WHERE user_id=$1", uid)
     g = core.daily_game(M.today())
@@ -91,15 +95,13 @@ async def a_teamname(c, uid, name):
     return {"ok": True, "name": n}
 
 
-async def a_starter(c, uid, fmt):
+async def a_starter(c, uid, fmt=None):
     await _ensure(c)
-    if fmt not in core.FORMATS: return {"error": "Bad format."}
     if await c.fetchval("SELECT 1 FROM users WHERE user_id=$1", uid) is None:
         return {"error": "Send /start to the bot first."}
-    out = await M._do_starter(uid, fmt, db=c)
+    out = await M._do_starter(uid, db=c)
     if out is None: return {"error": "You already opened your Starter Pack."}
-    out.sort(key=lambda x: -x[1]["o"])
-    return {"cards": [_cj(i, card) for i, card in out]}
+    return {"teams": [{"fmt": f, "cards": [_cj(i, card) for i, card in sorted(items, key=lambda x: -x[1]["o"])]} for f, items in out]}
 
 
 async def a_claimcard(c, uid):

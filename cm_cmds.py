@@ -23,6 +23,8 @@ DDL = [
        card_id BIGINT NOT NULL, PRIMARY KEY (user_id, fmt, slot))""",
     """CREATE TABLE IF NOT EXISTS cm_xi_meta (user_id BIGINT NOT NULL, fmt TEXT NOT NULL,
        captain BIGINT, vice BIGINT, PRIMARY KEY (user_id, fmt))""",
+    "CREATE TABLE IF NOT EXISTS cm_starter (user_id BIGINT NOT NULL, fmt TEXT NOT NULL, PRIMARY KEY (user_id, fmt))",
+    "CREATE TABLE IF NOT EXISTS cm_migrations (name TEXT PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
     "CREATE TABLE IF NOT EXISTS cm_teams (user_id BIGINT PRIMARY KEY, name TEXT NOT NULL)",
     """CREATE TABLE IF NOT EXISTS cm_missions (user_id BIGINT NOT NULL, day DATE NOT NULL,
        match_done BOOLEAN NOT NULL DEFAULT FALSE, game_done BOOLEAN NOT NULL DEFAULT FALSE,
@@ -37,7 +39,9 @@ async def _db():
         async with _lock:
             if not _ready:
                 for q in DDL: await db.execute(q)
+                await migrate(db)
                 _ready = True
+    _flush_notices()
     return db
 
 
@@ -106,13 +110,14 @@ def _parse_filters(args):
 async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "🏏 CL CRICKET MANAGER\n━━━━━━━━━━━━━━━━\n"
-        "/starterpack - free 11 cards (one time)\n"
+        "/starterpack - free teams for all formats (one time)\n"
         "/missions - daily missions + free card\n"
         "/mycards - your cards\n"
         "/checkcard <id or name> - search a card\n"
         "/collection - collection progress\n"
         "/release <id|rarity> - sell for credits\n"
         "/squad - open the app: XI, batting order, captain\n"
+        "/rating - team ratings of all managers\n"
         "/cm - open Cricket Manager app\n"
         "/challenge IPL - reply to a player to play 1v1\n"
         "/tournament IPL 8 - group tournament (admins)\n"
@@ -126,36 +131,156 @@ async def starterpack_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     db = await _db()
     try:
         if not await _need_user(update, db): return
-        done = await db.fetchval("SELECT starter_at FROM cm_users WHERE user_id=$1", uid)
+        missing = await _missing_formats(db, uid)
     finally:
         await _close_db(db)
-    if done:
+    if not missing:
         await update.message.reply_text("⚠️ You already opened your Starter Pack.\nUse /mycards to see your cards.")
         return
-    kb = [[Btn(f, callback_data=f"cm|sp|{f}|{uid}") for f in core.FORMATS]]
+    tok = _mk(uid, "starter", {})
     await update.message.reply_text(
-        "🎁 STARTER PACK (one time)\n11 cards: 4 BAT · 1 WK · 3 AR · 3 BWL\n\nChoose your format:",
-        reply_markup=Markup(kb))
+        "🎁 STARTER PACK (one time)\n" + " · ".join(missing) + " - 11 cards each\n"
+        "Each team: 4 BAT · 1 WK · 3 AR · 3 BWL\n\nOpen it?", reply_markup=confirm_kb(tok))
 
 
-async def _do_starter(uid, fmt, db=None):
+async def _missing_formats(db, uid):
+    have = {r["fmt"] for r in await db.fetch("SELECT fmt FROM cm_starter WHERE user_id=$1", uid)}
+    return [f for f in core.FORMATS if f not in have]
+
+
+async def _grant_starters(db, uid, source="starter"):
+    """Give the starter teams of every format the user has not received yet. Returns [(fmt, [(card_id, card)])]."""
+    missing = await _missing_formats(db, uid)
+    if not missing: return []
+    await db.execute("INSERT INTO cm_users (user_id, starter_at, starter_format) VALUES ($1, NOW(), $2) "
+                     "ON CONFLICT (user_id) DO UPDATE SET starter_at=COALESCE(cm_users.starter_at, NOW())",
+                     uid, missing[0])
+    owned = {core.pid_of(core.BY_KEY[r["card_key"]]) for r in await db.fetch(
+        "SELECT card_key FROM cm_cards WHERE user_id=$1", uid) if r["card_key"] in core.BY_KEY}
+    out = []
+    seen = set(owned)
+    for f in missing:
+        pack = core.starter_pack(f, avoid=seen)
+        seen |= {core.pid_of(c) for c in pack}
+        items = []
+        for c in pack:
+            cid = await db.fetchval("INSERT INTO cm_cards (user_id, card_key, source) VALUES ($1,$2,$3) RETURNING id", uid, c["k"], source)
+            items.append((cid, c))
+        await db.execute("INSERT INTO cm_starter (user_id, fmt) VALUES ($1,$2) ON CONFLICT DO NOTHING", uid, f)
+        out.append((f, items))
+    return out
+
+
+async def _do_starter(uid, fmt=None, db=None):
+    """Opens the one-time starter pack (all formats the user is still missing). None if nothing to give."""
     own = db is None
     if own: db = await _db()
     try:
         async with db.transaction():
-            got = await db.fetchval(
-                "INSERT INTO cm_users (user_id, starter_at, starter_format) VALUES ($1, NOW(), $2) "
-                "ON CONFLICT (user_id) DO UPDATE SET starter_at=NOW(), starter_format=$2 "
-                "WHERE cm_users.starter_at IS NULL RETURNING user_id", uid, fmt)
-            if not got: return None
-            cards = core.starter_pack(fmt)
-            out = []
-            for c in cards:
-                cid = await db.fetchval("INSERT INTO cm_cards (user_id, card_key, source) VALUES ($1,$2,'starter') RETURNING id", uid, c["k"])
-                out.append((cid, c))
-            return out
+            await db.execute("SELECT pg_advisory_xact_lock($1)", uid)
+            out = await _grant_starters(db, uid)
+            return out or None
     finally:
         if own: await _close_db(db)
+
+
+# ---------- one-time migrations (run automatically, no commands) ----------
+_notices = {}          # uid -> [text]
+_app = None
+
+
+def _notice(uid, text): _notices.setdefault(uid, []).append(text)
+
+
+def _flush_notices():
+    if not _app or not _notices: return
+    items = list(_notices.items()); _notices.clear()
+    async def _go():
+        for uid, texts in items:
+            try:
+                await _app.bot.send_message(uid, "\n\n".join(texts))
+            except Exception:
+                pass
+            await asyncio.sleep(0.1)
+    try: asyncio.get_running_loop().create_task(_go())
+    except RuntimeError: pass
+
+
+async def migrate(db):
+    try:
+        async with db.transaction():
+            await db.execute("SELECT pg_advisory_xact_lock(7770001)")
+            done = {r["name"] for r in await db.fetch("SELECT name FROM cm_migrations")}
+            if "cards_v2" not in done:
+                await _mig_cards_v2(db)
+                await db.execute("INSERT INTO cm_migrations (name) VALUES ('cards_v2')")
+            if "starter_all" not in done:
+                await _mig_starter_all(db)
+                await db.execute("INSERT INTO cm_migrations (name) VALUES ('starter_all')")
+            if "old_players_refund" not in done:
+                await _mig_old_players(db)
+                await db.execute("INSERT INTO cm_migrations (name) VALUES ('old_players_refund')")
+    except Exception as e:
+        print(f"cm migrate error: {e}")
+
+
+async def _mig_cards_v2(db):
+    """Catalogue now only has formats a player really played: swap removed cards for a card of same format/role."""
+    import random
+    rows = await db.fetch("SELECT id, user_id, card_key FROM cm_cards")
+    owned = {}
+    for r in rows: owned.setdefault(r["user_id"], set()).add(r["card_key"])
+    for r in rows:
+        if r["card_key"] in core.BY_KEY: continue
+        k = r["card_key"]; f = k.rsplit("-", 1)[-1]
+        have = owned[r["user_id"]]
+        role = None
+        pool = [c for c in core.CATALOG if c["f"] == f and c["k"] not in have] or [c for c in core.CATALOG if c["k"] not in have]
+        c = core.draw_card(core.STARTER_ODDS, pool, random)
+        await db.execute("UPDATE cm_cards SET card_key=$1 WHERE id=$2", c["k"], r["id"])
+        have.add(c["k"])
+        _notice(r["user_id"], "🏏 CL Cricket Manager update: players now only have cards for formats they really played, "
+                f"so one of your cards was swapped for {core.EMOJI[core.card_rarity(c)]} {c['n']} · {c['f']} · {c['o']}.")
+
+
+async def _mig_starter_all(db):
+    for r in await db.fetch("SELECT user_id, starter_format FROM cm_users WHERE starter_at IS NOT NULL"):
+        if r["starter_format"] in core.FORMATS:
+            await db.execute("INSERT INTO cm_starter (user_id, fmt) VALUES ($1,$2) ON CONFLICT DO NOTHING", r["user_id"], r["starter_format"])
+    for r in await db.fetch("SELECT user_id FROM cm_users WHERE starter_at IS NOT NULL"):
+        out = await _grant_starters(db, r["user_id"], "starter")
+        if out:
+            _notice(r["user_id"], "🎁 Starter Pack update! The pack now has all formats. You got the remaining teams: "
+                    + ", ".join(f for f, _ in out) + " (11 cards each).\nSee /mycards · build XI: /squad")
+
+
+async def _mig_old_players(db):
+    """Old auction players are removed from users and the credits they paid go back to their balance."""
+    if not await db.fetchval("SELECT to_regclass('user_players')"): return
+    if await db.fetchval("SELECT to_regclass('auction_players')"):
+        await db.execute("ALTER TABLE auction_players ADD COLUMN IF NOT EXISTS card_key TEXT")
+    refunds = {}
+    rows = await db.fetch("SELECT user_id, player_id, COALESCE(purchased_price,0) AS pp FROM user_players")
+    for r in rows:
+        amt = int(r["pp"] or 0)
+        if amt <= 0 and await db.fetchval("SELECT to_regclass('auction_players')"):
+            amt = int(await db.fetchval(
+                "SELECT current_bid FROM auction_players WHERE id=$1 AND highest_bidder=$2 AND status='sold'",
+                r["player_id"], r["user_id"]) or 0)
+        refunds[r["user_id"]] = refunds.get(r["user_id"], 0) + amt
+    await db.execute("DELETE FROM user_players")
+    # active old (non-card) auctions: credits are held by the top bidder -> give them back and close it
+    if await db.fetchval("SELECT to_regclass('auction_players')"):
+        for a in await db.fetch("SELECT id, name, current_bid, highest_bidder FROM auction_players "
+                                "WHERE status='active' AND card_key IS NULL"):
+            if a["highest_bidder"] and (a["current_bid"] or 0) > 0:
+                refunds[a["highest_bidder"]] = refunds.get(a["highest_bidder"], 0) + int(a["current_bid"])
+            await db.execute("UPDATE auction_players SET status='ended', highest_bidder=NULL WHERE id=$1", a["id"])
+    for uid, amt in refunds.items():
+        if amt > 0:
+            await db.execute("UPDATE users SET balance = balance + $1 WHERE user_id=$2", amt, uid)
+        _notice(uid, "🔄 Old auction players were removed (cards replace them now)."
+                + (f"\n💰 {amt:,} credits refunded to your balance." if amt > 0 else ""))
 
 
 # ================= /mycards =================
@@ -475,10 +600,9 @@ async def cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await _run(q, uid, v)
         elif p[1] == "sp":
             if int(p[3]) != uid: await q.answer(NOTYOU, show_alert=True); return
-            fmt = p[2]
-            tok = _mk(uid, "starter", {"fmt": fmt})
+            tok = _mk(uid, "starter", {})
             await q.answer()
-            await q.edit_message_text(f"🎁 STARTER PACK · {fmt}\n11 cards: 4 BAT · 1 WK · 3 AR · 3 BWL\nOne time only.\n\nOpen it?", reply_markup=confirm_kb(tok))
+            await q.edit_message_text("🎁 STARTER PACK (one time)\nOpen it?", reply_markup=confirm_kb(tok))
         elif p[1] == "pg":
             if int(p[2]) != uid: await q.answer(NOTYOU, show_alert=True); return
             rar = None if p[4] == "-" else p[4]; fmt = None if p[5] == "-" else p[5]
@@ -515,12 +639,14 @@ async def cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def _run(q, uid, v):
     k, d = v["kind"], v["data"]
     if k == "starter":
-        out = await _do_starter(uid, d["fmt"])
+        out = await _do_starter(uid)
         if out is None: await q.edit_message_text("⚠️ You already opened your Starter Pack."); return
-        out.sort(key=lambda x: -x[1]["o"])
-        lines = [f"🎁 STARTER PACK · {d['fmt']}", "━━━━━━━━━━━━━━━━"] + [core.fmt_line(c, i) for i, c in out]
-        lines.append("\nBuild your XI: /squad")
-        await q.edit_message_text("\n".join(lines))
+        await q.edit_message_text("🎁 STARTER PACK OPENED!\nYou got " + " · ".join(f for f, _ in out) + " teams.")
+        for f, items in out:
+            items.sort(key=lambda x: -x[1]["o"])
+            lines = [f"🏏 {f} TEAM", "━━━━━━━━━━━━━━━━"] + [core.fmt_line(c, i) for i, c in items]
+            await q.message.reply_text("\n".join(lines))
+        await q.message.reply_text("Build your XIs: /squad")
     elif k == "release":
         n, total, bal = await _do_release(uid, d["ids"])
         if not n: await q.edit_message_text("⚠️ Nothing released. You must keep at least 11 cards and 1 WK, and XI cards stay."); return
@@ -563,13 +689,57 @@ async def cm_app_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("🏏 CL Cricket Manager: missions, cards and your squad.", reply_markup=kb)
 
 
+# ================= /rating =================
+async def _ratings(db):
+    rows = await db.fetch(
+        "SELECT x.user_id, x.fmt, c.card_key FROM cm_xi x JOIN cm_cards c ON c.id=x.card_id")
+    per = {}
+    for r in rows:
+        card = core.BY_KEY.get(r["card_key"])
+        if card: per.setdefault(r["user_id"], {}).setdefault(r["fmt"], []).append(card["o"])
+    res = {}
+    for uid, d in per.items():
+        d = {f: round(sum(v) / len(v), 1) for f, v in d.items() if len(v) == 11}
+        if d: res[uid] = d
+    return res
+
+
+async def rating_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    uid = update.effective_user.id
+    db = await _db()
+    try:
+        res = await _ratings(db)
+        names = {}
+        if res:
+            ids = list(res)
+            for r in await db.fetch("SELECT user_id, name FROM cm_stats WHERE user_id = ANY($1::bigint[])", ids): names[r["user_id"]] = r["name"]
+            for r in await db.fetch("SELECT user_id, name FROM cm_teams WHERE user_id = ANY($1::bigint[])", ids): names[r["user_id"]] = r["name"]
+    finally:
+        await _close_db(db)
+    if not res:
+        await update.message.reply_text("📭 No rated teams yet.\nBuild your XI in /squad."); return
+    rows = sorted(res.items(), key=lambda kv: -sum(kv[1].values()) / len(kv[1]))
+    lines = ["📊 TEAM RATINGS", "(average card OVR of each saved XI)", "━━━━━━━━━━━━━━━━"]
+    for i, (u, d) in enumerate(rows[:15], 1):
+        nm = names.get(u, "Player")
+        lines.append(f"{i}. {nm} · " + " · ".join(f"{f} {d[f]:g}" if f in d else f"{f} —" for f in core.FORMATS))
+    me = next((i for i, (u, _) in enumerate(rows, 1) if u == uid), None)
+    if me and me > 15:
+        d = rows[me - 1][1]
+        lines.append(f"…\n{me}. {names.get(uid, 'You')} · " + " · ".join(f"{f} {d[f]:g}" if f in d else f"{f} —" for f in core.FORMATS))
+    elif not me:
+        lines.append("\nYou are not ranked yet - set your XI in /squad.")
+    await update.message.reply_text("\n".join(lines))
+
+
 def register(app, get_db, close_db):
     global _get_db, _close_db
-    _get_db, _close_db = get_db, close_db
+    global _app
+    _get_db, _close_db, _app = get_db, close_db, app
     H = app.add_handler
     for name, fn in [("cmhelp", help_cmd), ("starterpack", starterpack_cmd), ("mycards", mycards_cmd),
                      ("checkcard", checkcard_cmd), ("card", checkcard_cmd), ("collection", collection_cmd), ("release", release_cmd),
-                     ("missions", missions_cmd), ("squad", squad_cmd), ("cm", cm_app_cmd)]:
+                     ("missions", missions_cmd), ("squad", squad_cmd), ("rating", rating_cmd), ("cm", cm_app_cmd)]:
         H(CommandHandler(name, fn))
     H(CallbackQueryHandler(cb, pattern=r"^cm\|(ok|no|sp|pg|mc|mr|mx)\|"))
     try:

@@ -8459,29 +8459,12 @@ async def add_player(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     args = context.args
 
-    if len(args) < 3:
+    import cm_core as _cmc
+    if len(args) < 3 or args[-2].upper() not in _cmc.FORMATS:
         await update.message.reply_text(
-            "*❌ Usage:* `/add_player <id> <name> <base_price>`\n\n"
-            "*Example:* `/add_player 1 Virat 5000`\n\n"
-            "*💡 Minimum price: 1,000*",
-            parse_mode="Markdown"
-        )
-        return
-
-    try:
-        player_id = int(args[0])
-    except (ValueError, TypeError):
-        await update.message.reply_text(
-            "*❌ Invalid player ID!*",
-            parse_mode="Markdown"
-        )
-        return
-
-    name = " ".join(args[1:-1])
-
-    if not name:
-        await update.message.reply_text(
-            "*❌ Player name is required!*",
+            "*❌ Usage:* `/add_player <player name> <IPL|T20I|ODI|TEST> <base_price>`\n\n"
+            "*Example:* `/add_player Kohli IPL 5000`\n\n"
+            "*💡 Minimum price: 1,000 (or the card's release value if higher)*",
             parse_mode="Markdown"
         )
         return
@@ -8489,18 +8472,27 @@ async def add_player(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         base_price = int(args[-1])
     except (ValueError, TypeError):
-        await update.message.reply_text(
-            "*❌ Invalid price!*",
-            parse_mode="Markdown"
-        )
+        await update.message.reply_text("*❌ Invalid price!*", parse_mode="Markdown")
         return
 
-    if base_price < 1000:
-        await update.message.reply_text(
-            "*❌ Base price must be at least 1,000!*",
-            parse_mode="Markdown"
-        )
+    fmt_a = args[-2].upper()
+    q_name = " ".join(args[:-2]).strip().lower()
+    cands = [c for c in _cmc.CATALOG if c["f"] == fmt_a and q_name and q_name in c["n"].lower()]
+    exact = [c for c in cands if c["n"].lower() == q_name]
+    if len(exact) == 1: cands = exact
+    if not cands:
+        await update.message.reply_text(f"*❌ No {fmt_a} card found for that name!*", parse_mode="Markdown")
         return
+    if len(cands) > 1:
+        lst = "\n".join(f"• {c['n']}" for c in cands[:10])
+        await update.message.reply_text(f"*❌ Many cards match, type the full name:*\n{lst}", parse_mode="Markdown")
+        return
+    card = cands[0]
+    min_price = max(1000, _cmc.release_value(card))
+    if base_price < min_price:
+        await update.message.reply_text(f"*❌ Base price must be at least {min_price:,} for this card!*", parse_mode="Markdown")
+        return
+    name = f"{_cmc.EMOJI[_cmc.card_rarity(card)]} {card['n']} · {card['f']} · {card['r']} · OVR {card['o']}"
 
     db = await get_db()
 
@@ -8560,33 +8552,24 @@ async def add_player(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # Check duplicate ID
-    existing = await db.fetchval(
-        "SELECT id FROM auction_players WHERE id = $1",
-        player_id
-    )
-
-    if existing:
-        await close_db(db)
-        await update.message.reply_text(
-            f"*❌ Player ID `{player_id}` already exists!*",
-            parse_mode="Markdown"
-        )
-        return
+    await db.execute("ALTER TABLE auction_players ADD COLUMN IF NOT EXISTS card_key TEXT")
+    player_id = int(await db.fetchval("SELECT COALESCE(MAX(id), 0) + 1 FROM auction_players"))
 
     now = datetime.now()
 
     await db.execute(
         """
         INSERT INTO auction_players
-        (id, name, base_price, current_bid, added_by, added_at, end_time, status)
-        VALUES ($1, $2, $3, $4, $5, $6, NULL, 'active')
+        (id, name, base_price, current_bid, added_by, added_at, end_time, status, card_key)
+        VALUES ($1, $2, $3, $4, $5, $6, NULL, 'active', $7)
         """,
         player_id,
         name,
         base_price,
         base_price,
         user_id,
-        now
+        now,
+        card["k"]
     )
 
     await close_db(db)
@@ -9316,6 +9299,15 @@ async def result_auction(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await close_db(db)
         return
 
+    try:
+        card_key = player['card_key']
+    except Exception:
+        card_key = None
+    if not card_key:
+        await update.message.reply_text("*❌ Old players were removed. Only card auctions work now (/add_player).*", parse_mode="Markdown")
+        await close_db(db)
+        return
+
     winner_id = player['highest_bidder']
     winner_name = await db.fetchval("SELECT name FROM users WHERE user_id = $1", winner_id)
     winning_bid = player['current_bid']
@@ -9326,14 +9318,12 @@ async def result_auction(update: Update, context: ContextTypes.DEFAULT_TYPE):
         player_id
     )
 
-    # 🔥 Add to user_players
+    # 🔥 Give the CARD to the winner (credits were already held when bidding)
+    import cm_cmds as _cmm
+    _cmm._close_db and await _cmm._close_db(await _cmm._db())
     await db.execute(
-        """
-        INSERT INTO user_players (user_id, player_id, purchased_at)
-        VALUES ($1, $2, $3)
-        ON CONFLICT (user_id, player_id) DO NOTHING
-        """,
-        winner_id, player_id, datetime.now(IST).replace(tzinfo=None)
+        "INSERT INTO cm_cards (user_id, card_key, source) VALUES ($1, $2, 'auction')",
+        winner_id, card_key
     )
 
     await close_db(db)
@@ -9345,7 +9335,7 @@ async def result_auction(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"🎉 *CONGRATULATIONS!*\n\n"
             f"🏏 You won *{player['name']}*!\n"
             f"🪙 Winning Bid: *{winning_bid:,}*\n\n"
-            f"💡 Check your team with /myteam",
+            f"💡 Card added! Check /mycards",
             parse_mode="Markdown"
         )
     except:
@@ -9357,7 +9347,7 @@ async def result_auction(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"🏏 *Player:* {player['name']}\n"
         f"👤 *Winner:* {winner_name} 🎉\n"
         f"🪙 *Winning Bid:* {winning_bid:,}\n\n"
-        f"✅ *Player added to {winner_name}'s team!*",
+        f"✅ *Card added to {winner_name}'s collection!*",
         parse_mode="Markdown"
     )
 
