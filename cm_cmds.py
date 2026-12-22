@@ -346,7 +346,7 @@ async def checkcard_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("\n".join(lines)); return
     cs = sorted(next(iter(players.values())), key=lambda c: core.FORMATS.index(c["f"]))
     have = {}
-    for i, c, l in owned: have.setdefault(c["k"], []).append(i)
+    for i, c, l in owned: have.setdefault(c.get("bk", c["k"]), []).append(i)
     lines = [f"🔎 {cs[0]['n']}", " · ".join(x for x in (cs[0].get("c"), cs[0].get("t")) if x), "━━━━━━━━━━━━━━━━"]
     for c in cs:
         mine = have.get(c["k"])
@@ -360,7 +360,7 @@ async def collection_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     db = await _db()
     try: owned = await _owned(db, uid)
     finally: await _close_db(db)
-    keys = {c["k"] for _, c, _ in owned}
+    keys = {c.get("bk", c["k"]) for _, c, _ in owned}
     lines = ["📚 COLLECTION", "━━━━━━━━━━━━━━━━"]
     for f in core.FORMATS:
         tot = [c for c in core.CATALOG if c["f"] == f]

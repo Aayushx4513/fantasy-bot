@@ -51,7 +51,7 @@ async def a_cards(c, uid):
 async def a_collection(c, uid):
     await _ensure(c)
     owned = await M._owned(c, uid)
-    keys = {card["k"] for _, card, _ in owned}
+    keys = {card.get("bk", card["k"]) for _, card, _ in owned}
     fm = [{"f": f, "have": sum(1 for x in core.CATALOG if x["f"] == f and x["k"] in keys),
            "total": sum(1 for x in core.CATALOG if x["f"] == f)} for f in core.FORMATS]
     rr = [{"rar": r, "have": sum(1 for x in core.CATALOG if core.card_rarity(x) == r and x["k"] in keys),
@@ -78,7 +78,7 @@ async def a_save_squad(c, uid, fmt, ids, cap, vice):
     if any(i not in owned for i in ids): return {"error": "One or more cards are not yours."}
     cards = [owned[i] for i in ids]
     if any(x["f"] != fmt for x in cards): return {"error": f"All cards must be {fmt} cards."}
-    if len({x["k"] for x in cards}) != 11: return {"error": "Same player twice is not allowed."}
+    if len({core.pid_of(x) for x in cards}) != 11: return {"error": "Same player twice is not allowed."}
     err = core.validate_xi(cards)
     if err: return {"error": err}
     if cap not in ids: return {"error": "Choose a captain."}

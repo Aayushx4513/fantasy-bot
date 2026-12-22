@@ -8460,23 +8460,26 @@ async def add_player(update: Update, context: ContextTypes.DEFAULT_TYPE):
     args = context.args
 
     import cm_core as _cmc
-    if len(args) < 3 or args[-2].upper() not in _cmc.FORMATS:
+    if len(args) < 4 or args[-3].upper() not in _cmc.FORMATS:
         await update.message.reply_text(
-            "*❌ Usage:* `/add_player <player name> <IPL|T20I|ODI|TEST> <base_price>`\n\n"
-            "*Example:* `/add_player Kohli IPL 5000`\n\n"
-            "*💡 Minimum price: 1,000 (or the card's release value if higher)*",
+            "*❌ Usage:* `/add_player <player name> <IPL|T20I|ODI|TEST> <OVR> <base_price>`\n\n"
+            "*Example:* `/add_player Kohli IPL 95 5000`\n\n"
+            "*💡 OVR 1-100 (you set it). Minimum price: 1,000 (or the card's release value if higher)*",
             parse_mode="Markdown"
         )
         return
 
     try:
-        base_price = int(args[-1])
+        base_price = int(args[-1]); ovr_set = int(args[-2])
     except (ValueError, TypeError):
-        await update.message.reply_text("*❌ Invalid price!*", parse_mode="Markdown")
+        await update.message.reply_text("*❌ OVR and price must be numbers!*", parse_mode="Markdown")
+        return
+    if not 1 <= ovr_set <= 100:
+        await update.message.reply_text("*❌ OVR must be between 1 and 100!*", parse_mode="Markdown")
         return
 
-    fmt_a = args[-2].upper()
-    q_name = " ".join(args[:-2]).strip().lower()
+    fmt_a = args[-3].upper()
+    q_name = " ".join(args[:-3]).strip().lower()
     cands = [c for c in _cmc.CATALOG if c["f"] == fmt_a and q_name and q_name in c["n"].lower()]
     exact = [c for c in cands if c["n"].lower() == q_name]
     if len(exact) == 1: cands = exact
@@ -8487,7 +8490,9 @@ async def add_player(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lst = "\n".join(f"• {c['n']}" for c in cands[:10])
         await update.message.reply_text(f"*❌ Many cards match, type the full name:*\n{lst}", parse_mode="Markdown")
         return
-    card = cands[0]
+    base_card = cands[0]
+    card_key = base_card["k"] if ovr_set == base_card["o"] else f"{base_card['k']}@{ovr_set}"
+    card = _cmc.BY_KEY[card_key]
     min_price = max(1000, _cmc.release_value(card))
     if base_price < min_price:
         await update.message.reply_text(f"*❌ Base price must be at least {min_price:,} for this card!*", parse_mode="Markdown")
@@ -8569,7 +8574,7 @@ async def add_player(update: Update, context: ContextTypes.DEFAULT_TYPE):
         base_price,
         user_id,
         now,
-        card["k"]
+        card_key
     )
 
     await close_db(db)

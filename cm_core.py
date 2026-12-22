@@ -4,7 +4,27 @@ import json, os, random
 HERE = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(HERE, "cm_catalog.json"), encoding="utf-8") as _f:
     CATALOG = json.load(_f)
-BY_KEY = {c["k"]: c for c in CATALOG}
+class _Keys(dict):
+    """Catalogue lookup. Auction cards with a custom OVR use the key 'baseKey@OVR' (e.g. '12-IPL@87')."""
+    def _dyn(self, k):
+        if isinstance(k, str) and "@" in k:
+            b, _, o = k.partition("@")
+            base = dict.get(self, b)
+            if base is not None and o.isdigit() and 1 <= int(o) <= 100:
+                c = dict(base); c["k"] = k; c["bk"] = b; c["o"] = int(o); c["custom"] = 1
+                return c
+        return None
+    def __missing__(self, k):
+        c = self._dyn(k)
+        if c is None: raise KeyError(k)
+        return c
+    def __contains__(self, k): return dict.__contains__(self, k) or self._dyn(k) is not None
+    def get(self, k, d=None):
+        try: return self[k]
+        except KeyError: return d
+
+
+BY_KEY = _Keys((c["k"], c) for c in CATALOG)
 FORMATS = ["IPL", "T20I", "ODI", "TEST"]
 RARITIES = ["Common", "Rare", "Epic", "Legendary", "Mythic"]
 EMOJI = {"Common": "⚪", "Rare": "🔵", "Epic": "🟣", "Legendary": "🟡", "Mythic": "🔴"}
