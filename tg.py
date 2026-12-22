@@ -13231,7 +13231,7 @@ async def main():
     from cm_cmds import register as _cm_register; _cm_register(app, get_db, close_db)
     app.add_handler(MessageHandler(filters.VIDEO | filters.ANIMATION, get_file_id_reply), group=9)
     from mycard import make_mycard
-    app.add_handler(CommandHandler("mycard", make_mycard(get_db, close_db)))
+    app.add_handler(CommandHandler("generatecard", make_mycard(get_db, close_db)))
     app.add_handler(CallbackQueryHandler(stats_callback, pattern="^stats_"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, setup_batting_team), group=7)
     app.add_handler(MessageHandler(filters.ALL, track_all_activity), group=0)
