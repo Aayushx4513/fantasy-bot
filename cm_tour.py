@@ -71,10 +71,12 @@ def _ov(b): return f"{b // 6}.{b % 6}"
 
 def _inn_block(res, i, names):
     inn = res["innings"][i]
-    team = names[res["first"] if i == 0 else 1 - res["first"]]
+    team = names[res["first"] if i % 2 == 0 else 1 - res["first"]]
     bats = sorted(inn["bat"], key=lambda x: (-x["runs"], x["balls"]))[:3]
     bowl = sorted(inn["bowl"], key=lambda x: (-x["wk"], x["runs"]))[:3]
-    out = [f"<b>{esc(team)} — {inn['runs']}/{inn['wkts']} ({_ov(inn['balls'])} ov)</b>", "", "🏏 Top Batters:"]
+    dec = "d" if inn.get("declared") else ""
+    tag = f" · {'1st' if i < 2 else '2nd'} innings" if res["fmt"] == "TEST" else ""
+    out = [f"<b>{esc(team)} — {inn['runs']}/{inn['wkts']}{dec} ({_ov(inn['balls'])} ov){tag}</b>", "", "🏏 Top Batters:"]
     for b in bats:
         out.append(f"{esc(b['name'])} {b['runs']}{'' if b['out'] else '*'} ({b['balls']}b, {b['fours']}x4, {b['sixes']}x6)")
     out += ["", "🎯 Top Bowlers:"]
@@ -92,10 +94,13 @@ def render_match(res, names, label, winner_banner=None):
     if winner_banner and w is not None: head += [f"🎉 <b>{esc(names[w])} WON!</b>", ""]
     head += [f"🏆 <b>{esc(label)}</b> · {res['fmt']}", f"{esc(names[0])} vs {esc(names[1])}",
              f"🪙 {esc(t)} won the toss and chose to {'bat' if res['toss_bat'] else 'bowl'}", "", LINE, ""]
-    if w is None: end = "🤝 <b>Match tied</b>"
+    if w is None and res["by"] == "draw": end = "🤝 <b>Match drawn</b>"
+    elif w is None: end = "🤝 <b>Match tied</b>"
+    elif res["by"] == "lead": end = f"✅ <b>{esc(names[w])} win on first innings lead</b> (match drawn)"
     elif res["by"] == "super": end = f"✅ <b>{esc(names[w])} won the Super Over</b>"
     else: end = f"✅ <b>{esc(names[w])} won by {res['margin']}</b>"
-    return "\n".join(head) + _inn_block(res, 0, names) + f"\n\n{LINE}\n\n" + _inn_block(res, 1, names) + f"\n\n{LINE}\n\n{end}"
+    body = f"\n\n{LINE}\n\n".join(_inn_block(res, i, names) for i in range(len(res["innings"])))
+    return "\n".join(head) + body + f"\n\n{LINE}\n\n{end}"
 
 
 def table_rows(players, matches):
@@ -106,11 +111,12 @@ def table_rows(players, matches):
         side = {m["p1"]: 0, m["p2"]: 1}
         for u, idx in side.items():
             if u not in T: continue
-            mine = res["innings"][0] if res["first"] == idx else res["innings"][1]
-            opp = res["innings"][1] if res["first"] == idx else res["innings"][0]
             t = T[u]; t["p"] += 1
-            t["rf"] += mine["runs"]; t["bf"] += ov if mine["all_out"] else mine["balls"]
-            t["ra"] += opp["runs"]; t["bb"] += ov if opp["all_out"] else opp["balls"]
+            if res["fmt"] != "TEST":
+                mine = res["innings"][0] if res["first"] == idx else res["innings"][1]
+                opp = res["innings"][1] if res["first"] == idx else res["innings"][0]
+                t["rf"] += mine["runs"]; t["bf"] += ov if mine["all_out"] else mine["balls"]
+                t["ra"] += opp["runs"]; t["bb"] += ov if opp["all_out"] else opp["balls"]
             if m["winner"] is None: t["t"] += 1; t["pts"] += 1
             elif m["winner"] == u: t["w"] += 1; t["pts"] += 2
             else: t["l"] += 1
@@ -123,9 +129,10 @@ def table_rows(players, matches):
 
 
 def render_table(rows, title="📊 POINTS TABLE"):
-    out = [f"{title}", "<pre>", "#  Player      P  W  L  Pts   NRR"]
+    nrr = any(abs(r["nrr"]) > 1e-9 for r in rows)
+    out = [f"{title}", "<pre>", "#  Player      P  W  L  Pts" + ("   NRR" if nrr else "")]
     for i, r in enumerate(rows, 1):
-        out.append(f"{i:<2} {esc(r['n'][:10]):<10} {r['p']:>2} {r['w']:>2} {r['l']:>2} {r['pts']:>3}  {r['nrr']:+.3f}")
+        out.append(f"{i:<2} {esc(r['n'][:10]):<10} {r['p']:>2} {r['w']:>2} {r['l']:>2} {r['pts']:>3}" + (f"  {r['nrr']:+.3f}" if nrr else ""))
     out.append("</pre>")
     return "\n".join(out)
 
@@ -139,7 +146,7 @@ async def challenge_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     fmt = next((a.upper() for a in (context.args or []) if a.upper() in E.MATCH_FORMATS), None)
     tgt = msg.reply_to_message.from_user if msg.reply_to_message else None
     if not fmt or not tgt:
-        await msg.reply_text("⚔️ Usage: reply to a player's message with\n/challenge IPL  (or T20I, ODI)\n\nBoth players need a saved XI for that format (/squad)."); return
+        await msg.reply_text("⚔️ Usage: reply to a player's message with\n/challenge IPL  (or T20I, ODI, TEST)\n\nBoth players need a saved XI for that format (/squad)."); return
     if tgt.is_bot or tgt.id == u.id:
         await msg.reply_text("❌ Pick another real player."); return
     db = await M._db()
@@ -266,7 +273,7 @@ async def tournament_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not await _is_admin(context, chat.id, u.id): await update.message.reply_text("❌ Only group admins can start a tournament."); return
     fmt = next((a.upper() for a in (context.args or []) if a.upper() in E.MATCH_FORMATS), None)
     mx = next((int(a) for a in (context.args or []) if a.isdigit()), 8)
-    if not fmt: await update.message.reply_text("Usage: /tournament IPL 8\nFormats: IPL, T20I, ODI · players 4 to 12"); return
+    if not fmt: await update.message.reply_text("Usage: /tournament IPL 8\nFormats: IPL, T20I, ODI, TEST · players 4 to 12"); return
     mx = max(MIN_PLAYERS, min(MAX_PLAYERS, mx))
     db = await M._db()
     try:
@@ -445,7 +452,7 @@ async def _finish(db, t, pl, fin):
     for m in allm:
         r = json.loads(m["res"]); pm = {0: m["p1"], 1: m["p2"]}
         for i, inn in enumerate(r["innings"]):
-            bat_owner = pm[r["first"] if i == 0 else 1 - r["first"]]; bowl_owner = pm[1 - (r["first"] if i == 0 else 1 - r["first"])]
+            bat_owner = pm[r["first"] if i % 2 == 0 else 1 - r["first"]]; bowl_owner = pm[1 - (r["first"] if i % 2 == 0 else 1 - r["first"])]
             for b in inn["bat"]: k = (b["name"], pl[bat_owner]); runs[k] = runs.get(k, 0) + b["runs"]
             for b in inn["bowl"]: k = (b["name"], pl[bowl_owner]); wks[k] = wks.get(k, 0) + b["wk"]
     oc = max(runs.items(), key=lambda x: x[1]) if runs else None; pc = max(wks.items(), key=lambda x: x[1]) if wks else None

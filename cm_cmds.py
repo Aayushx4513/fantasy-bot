@@ -286,29 +286,43 @@ async def _mig_old_players(db):
 
 # ================= /mycards =================
 async def _cards_page(uid, rar, fmt, page):
+    """Format tabs: pick a format -> playing XI first, bench cards below."""
     db = await _db()
     try:
         owned = await _owned(db, uid)
-        xi = await _xi_ids(db, uid)
+        xi_ids = await _xi_ids(db, uid)
+        xi, meta = await _load_xi(db, uid, fmt) if fmt else ([], None)
     finally:
         await _close_db(db)
-    items = [(i, c, l) for i, c, l in owned
-             if (not rar or core.card_rarity(c) == rar) and (not fmt or c["f"] == fmt)]
-    items.sort(key=lambda x: (-x[1]["o"], x[1]["n"], x[0]))
-    total = len(items); pages = max(1, (total + PAGE - 1) // PAGE); page = min(page, pages)
-    chunk = items[(page - 1) * PAGE: page * PAGE]
-    if not total:
+    if not owned:
         return "📭 No cards found.\nGet cards from /starterpack and /missions.", None
-    title = "🃏 MY CARDS" + (f" · {rar}" if rar else "") + (f" · {fmt}" if fmt else "")
-    lines = [f"{title}  ({total})", "━━━━━━━━━━━━━━━━"]
-    for i, c, l in chunk:
-        lines.append(core.fmt_line(c, i, (" ⭐" if i in xi else "")))
-    lines.append(f"\nPage {page}/{pages}")
+    cnt = {f: sum(1 for _, c, _ in owned if c["f"] == f) for f in core.FORMATS}
+    tabs = [Btn(("✅ " if f == fmt else "") + f"{f} ({cnt[f]})", callback_data=f"cm|pg|{uid}|1|-|{f}") for f in core.FORMATS]
+    if not fmt:
+        return ("🃏 MY CARDS\n━━━━━━━━━━━━━━━━\nTotal: " + str(len(owned)) + " cards\nPick a format:"), Markup([tabs[:2], tabs[2:]])
+    xset = {i for i, _ in xi}
+    cap = meta["captain"] if meta else None; vc = meta["vice"] if meta else None
+    bench = sorted([(i, c) for i, c, _ in owned if c["f"] == fmt and i not in xset], key=lambda x: (-x[1]["o"], x[1]["n"], x[0]))
+    pages = max(1, (len(bench) + PAGE - 1) // PAGE); page = max(1, min(page, pages))
+    lines = [f"🃏 MY CARDS · {fmt}", "━━━━━━━━━━━━━━━━"]
+    if page == 1:
+        if xi:
+            lines.append(f"🏏 PLAYING XI · Team OVR {core.team_ovr([c for _, c in xi])}")
+            for n, (i, c) in enumerate(xi, 1):
+                lines.append(f"{n}. " + core.fmt_line(c, i, " (C)" if i == cap else " (VC)" if i == vc else ""))
+        else:
+            lines.append(f"🏏 PLAYING XI: not set (set it in /squad)")
+        lines.append("")
+    lines.append(f"🪑 BENCH ({len(bench)})" + (f" · page {page}/{pages}" if pages > 1 else ""))
+    if bench:
+        for i, c in bench[(page - 1) * PAGE: page * PAGE]: lines.append(core.fmt_line(c, i))
+    else:
+        lines.append("No extra cards.")
     nav = []
-    f = f"{rar or '-'}|{fmt or '-'}"
-    if page > 1: nav.append(Btn("◀ Prev", callback_data=f"cm|pg|{uid}|{page-1}|{f}"))
-    if page < pages: nav.append(Btn("Next ▶", callback_data=f"cm|pg|{uid}|{page+1}|{f}"))
-    return "\n".join(lines), (Markup([nav]) if nav else None)
+    if page > 1: nav.append(Btn("◀ Prev", callback_data=f"cm|pg|{uid}|{page-1}|-|{fmt}"))
+    if page < pages: nav.append(Btn("Next ▶", callback_data=f"cm|pg|{uid}|{page+1}|-|{fmt}"))
+    rows = [tabs[:2], tabs[2:]] + ([nav] if nav else [])
+    return "\n".join(lines), Markup(rows)
 
 
 async def mycards_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
